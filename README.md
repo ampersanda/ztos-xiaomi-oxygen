@@ -9,6 +9,8 @@ This repo builds [ztOS](https://ztos.online) for the Xiaomi Mi Max 2 (`oxygen`).
 
 ## Screenshots
 
+![Start and the app list moving on the phone](docs/ztos.gif)
+
 Taken on the phone on 24 December 2026.
 
 | Start | Settings | F-Droid in ATL | Android in Waydroid |
@@ -21,7 +23,9 @@ Taken on the phone on 24 December 2026.
 |---|---|
 | Screen, touch, battery and charging | Works |
 | Wi-Fi | Works |
-| ATL for Android apps | F-Droid opens but WhatsApp 2.27.1.71 crashes |
+| ATL for Android apps | F-Droid opens. WhatsApp 2.27.1.71 needs a newer ATL than the image has |
+| CPU speed and heat limit | Up to 2.02 GHz, slows down from 70 °C |
+| Compressed swap | 1.8 GB |
 | Waydroid | Boots with the settings in `waydroid.cfg.example` but is slow |
 | Bluetooth | Turns on, pairing not tested |
 | Calls, SMS and mobile data | Not tested |

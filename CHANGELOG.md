@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- CPU limits for this phone in place of the Galaxy S9 limits. With an app open the same work took 10.8 seconds and not 14.1
+- The heat limit now reads this phone's CPU and GPU sensors
+- 1.8 GB of compressed swap
+
 ## 0.1.0 (24 December 2026)
 
 First build that boots on the Mi Max 2.
