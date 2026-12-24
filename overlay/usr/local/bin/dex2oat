@@ -1,0 +1,3 @@
+#!/bin/sh
+# Android apps: light compile on first launch. A full one takes 4 minutes for WhatsApp here and starts no faster
+exec /usr/bin/dex2oat "$@" --compiler-filter=quicken
