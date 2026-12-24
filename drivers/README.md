@@ -1,9 +1,9 @@
 # Driver pack
 
-Adds the speaker, both cameras, the flashlight and vibration to ztOS on the Mi Max 2. It is built on the phone for kernel 7.1.3-msm8953 and does not work with another kernel.
+Adds the speaker, both cameras, the flashlight and vibration to ztOS on the Mi Max 2. The pack is built on the phone for kernel 7.1.3-msm8953 and does not work with another kernel.
 
 > [!WARNING]
-> This replaces the device tree in `/boot`. If the phone does not start after it, you need fastboot and a recovery image to put the old file back from `/var/lib/oxygen-drivers/before.dtb`.
+> The installer replaces the device tree in `/boot`. If the phone does not start afterwards, you need fastboot and a recovery image to put the old file back from `/var/lib/oxygen-drivers/before.dtb`.
 
 ## Speaker files
 

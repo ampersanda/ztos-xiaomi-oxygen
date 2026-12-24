@@ -4,7 +4,7 @@
 
 - Driver pack for the speaker, both cameras, the flashlight and vibration
 - Camera app: front camera, live view at 22 to 24 frames per second, JPEG photos, a flash for rear photos and MP4 video with sound
-- The camera app no longer uses the CPU when it is hidden
+- The camera app no longer uses the CPU when hidden
 - The power service no longer switches modes on an idle phone
 - Lighter compile on the first launch of Android apps
 - Script that builds ATL 48, which WhatsApp needs
@@ -19,6 +19,6 @@ First build that boots on the Mi Max 2.
 
 - Device entry for `xiaomi-oxygen` based on the Mi A2 Lite port
 - Headphone and microphone profile from msm8953-mainline
-- 30 second wait for the SIM because the modem reads it late
+- 30 second wait for the SIM because the modem reads the SIM late
 - Build fixes for slow mirrors and the new pmaports address
 - Waydroid settings that let Android boot

@@ -3,7 +3,7 @@
 This repo builds [ztOS](https://ztos.online) for the Xiaomi Mi Max 2 (`oxygen`). ztOS is Arch Linux ARM with a phone interface that looks like Windows Phone 8.1. The port is new and was tested on one phone on 24 December 2026.
 
 > [!WARNING]
-> **This port is experimental.** Do not use it on a phone you need every day. Parts of the phone do not work yet and you may have to flash it again.
+> **This port is experimental.** Do not use it on a phone you need every day. Parts of the phone do not work yet and you may have to flash the phone again.
 >
 > **Flashing erases everything on the phone.** Back up your files and all partitions first. The bootloader must be unlocked. You do this at your own risk.
 
@@ -19,7 +19,7 @@ Taken on the phone on 24 December 2026.
 
 ## What works
 
-"Driver pack" means you add it after flashing. See [drivers/README.md](drivers/README.md).
+"Driver pack" means an add-on you install after flashing. See [drivers/README.md](drivers/README.md).
 
 | Part | State | Issue |
 |---|---|---|
@@ -35,7 +35,7 @@ Taken on the phone on 24 December 2026.
 | Bluetooth | Finds devices, pairing not tested | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
 | Calls, SMS, mobile data and headphones | Not tested | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
 | Calls and SMS after startup | Ready only after 61 seconds without a SIM | [#5](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/5) |
-| Android apps with ATL | F-Droid opens. WhatsApp reaches its welcome screen with ATL build 48 | [#8](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/8) |
+| Android apps with ATL | F-Droid opens. WhatsApp reaches the welcome screen with ATL build 48 | [#8](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/8) |
 | Waydroid | Boots with the settings in `waydroid.cfg.example`. The first setup was very slow and was not tested again | [#9](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/9) |
 | Flutter apps | Work, also with ClojureDart. See [Flutter apps](#flutter-apps) | |
 
@@ -56,7 +56,7 @@ Measured on the phone on 24 December 2026.
 
 Still slow: opening Android apps ([#14](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/14)), one in ten frames while swiping ([#15](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/15)), video recording ([#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16)) and browsers without the GPU ([#17](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17)). Battery use with the screen off was not measured ([#13](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/13)).
 
-The camera app now saves JPEG. You can switch back to PNG in its "..." menu. The same menu turns on the flash for rear photos, which needs the driver pack.
+The camera app now saves JPEG. You can switch back to PNG in the "..." menu. The same menu turns on the flash for rear photos, which needs the driver pack.
 
 ## Build
 
@@ -71,7 +71,7 @@ You need a computer with an ARM64 processor, Podman and about 40 GB of free spac
 
 The fixes to the camera app and the power service are in `patches/ztos.patch`. They were built and tested on the phone. An image with this patch has not been built yet.
 
-WhatsApp needs a newer Android runtime than the image has. `build-atl.sh` builds it and prints how to install it.
+WhatsApp needs a newer Android runtime than the image has. `build-atl.sh` builds the newer runtime and prints the install steps.
 
 ## Flash
 
@@ -91,9 +91,9 @@ The image has the user `alarm` with the password `alarm` and SSH is on. Change t
 
 ## Flutter apps
 
-Flutter apps run on ztOS as normal Linux apps. `examples/hello-cljd` is a small one in [ClojureDart](https://github.com/tensegritics/ClojureDart) with a counter and a button. It takes 22 MB and about 160 MB of memory.
+Flutter apps run on ztOS as normal Linux apps. `examples/hello-cljd` is a small one in [ClojureDart](https://github.com/tensegritics/ClojureDart) with a counter and a button. The app takes 22 MB of storage and about 160 MB of memory.
 
-Install Flutter on the phone once. It takes 1.1 GB.
+Install Flutter on the phone once. Flutter takes 1.1 GB.
 
 ```sh
 sudo pacman -S --needed git clang cmake ninja pkgconf gtk3
