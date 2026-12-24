@@ -1,0 +1,4 @@
+# Add under [properties] in /var/lib/waydroid/waydroid.cfg then run: waydroid upgrade -o
+# The default drawing mode hangs in Mesa on the Adreno 506 and Android never finishes booting
+debug.renderengine.backend = threaded
+ro.hardware.vulkan =

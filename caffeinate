@@ -1,0 +1,9 @@
+#!/bin/sh
+# caffeinate on|off: keep the ztOS screen awake until "off" or a restart
+c=/run/user/$(id -u)/ztmetro.ctl
+[ -p "$c" ] || { echo "ztMETRO is not running" >&2; exit 1; }
+case "${1:-on}" in
+on) echo "screen on" > "$c"; sleep 0.2; echo "demoloop on" > "$c"; echo "screen stays on" ;;
+off) t=$(sed -n 's/^timeout = \([0-9]*\)$/\1/p' ~/.config/ztmetro/config); echo "demoloop off ${t:-60}" > "$c"; echo "screen sleeps after ${t:-60} s" ;;
+*) echo "usage: caffeinate on|off" >&2; exit 2 ;;
+esac
