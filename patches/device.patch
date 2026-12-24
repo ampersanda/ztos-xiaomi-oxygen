@@ -23,6 +23,9 @@
 @@ -40 +39 @@
 -dtb = "qcom/msm8953-xiaomi-daisy"
 +dtb = "qcom/msm8953-xiaomi-oxygen"
+@@ -52 +51 @@
+-daemons = ["msm-firmware-loader", "msm-firmware-loader-unpack", "rmtfs", "msm-modem-uim-selection", "bluetooth", "q6voiced"]
++daemons = ["msm-firmware-loader", "msm-firmware-loader-unpack", "rmtfs", "msm-modem-uim-selection", "bluetooth", "q6voiced", "zram-swap"]
 @@ -59,5 +57,0 @@
 -
 -[verified]
@@ -39,3 +42,17 @@
 -name = "Xiaomi Mi A2 Lite"
 +codename = "xiaomi-oxygen"
 +name = "Xiaomi Mi Max 2"
+@@ -20,0 +21,13 @@
++
++# All 8 Cortex-A53 cores are one cluster up to 2.02 GHz. Without this zrnperfd uses the
++# Galaxy S9 little core limits and has no heat sensor to slow down with.
++# kHz for idle0, nominal, interactive and big.
++[ial.Perf1]
++backend = "generic"
++
++[ial.Perf1.ceilings]
++policy0 = [1420800, 1804800, 2016000, 2016000]
++
++[ial.Perf1.thermal]
++little = "/sys/class/thermal/thermal_zone2/temp"   # cpu6
++gpu = "/sys/class/thermal/thermal_zone8/temp"
