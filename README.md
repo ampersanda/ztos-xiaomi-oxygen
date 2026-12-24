@@ -7,6 +7,14 @@ This repo builds [ztOS](https://ztos.online) for the Xiaomi Mi Max 2 (`oxygen`).
 >
 > **Flashing erases everything on the phone.** Back up your files and all partitions first. The bootloader must be unlocked. You do this at your own risk.
 
+## Screenshots
+
+Taken on the phone on 24 December 2026.
+
+| Start | Settings | F-Droid in ATL | Android in Waydroid |
+|---|---|---|---|
+| ![Start screen with tiles](docs/start.png) | ![Settings app](docs/settings.png) | ![F-Droid running on ztOS](docs/fdroid.png) | ![Android home screen in Waydroid](docs/waydroid.png) |
+
 ## What works
 
 | Part | State |
