@@ -1,0 +1,7 @@
+/src/
+/dl/
+/out/
+/keys/
+*.img
+*.log
+.DS_Store
