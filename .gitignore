@@ -5,3 +5,5 @@
 *.img
 *.log
 .DS_Store
+/drivers/out/
+/drivers/fw/

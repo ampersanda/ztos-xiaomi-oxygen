@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* Mi Max 2 (oxygen): vibration motor. An LRA, with the values of the stock kernel. */
+#include <dt-bindings/input/qcom,spmi-haptics.h>
+
+&pmi8950_haptics {
+	qcom,actuator-type = <HAP_TYPE_LRA>;
+	qcom,wave-shape = <HAP_WAVE_SINE>;
+	qcom,wave-play-rate-us = <5100>;
+	qcom,auto-res-mode = <HAP_AUTO_RES_QWD>;
+	/* the driver's own default is 3596, too much for this motor */
+	qcom,vmax-millivolt = <2088>;
+	qcom,brake-pattern = [03 02 01 00];
+
+	status = "okay";
+};

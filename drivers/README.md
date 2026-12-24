@@ -1,0 +1,34 @@
+# Driver pack
+
+Adds the speaker, both cameras, the flashlight and vibration to ztOS on the Mi Max 2. It is built on the phone for kernel 7.1.3-msm8953 and does not work with another kernel.
+
+> [!WARNING]
+> This replaces the device tree in `/boot`. If the phone does not start after it, you need fastboot and a recovery image to put the old file back from `/var/lib/oxygen-drivers/before.dtb`.
+
+## Speaker files
+
+The speaker needs `tas2560_aac.bin` and `tas2560_ssi.bin` from Xiaomi. They are not in this repo because Xiaomi owns them. Take them from `/vendor/lib/rfsa/adsp` in the official MIUI V11.0.2.0.NDDMIXM firmware and put them in `drivers/fw/`.
+
+## Install
+
+Copy this folder to the phone and run there:
+
+```sh
+sudo ./build.sh
+sudo ./install.sh install
+```
+
+The build downloads about 260 MB and needs about 4 GB of free space. Restart the phone after installing. `sudo ./install.sh undo` puts the old files back.
+
+## Vibration motor
+
+The motor is an LRA like in Xiaomi's own kernel and not an ERM like in the other Xiaomi phones with this chip. The voltage is set to 2088 mV as in the stock kernel. Without that value the driver uses 3596 mV.
+
+## Sources
+
+| Files | From |
+|---|---|
+| `imx386`, `s5k5e8`, `tas2560`, `patches`, `ucm`, `torch` and `dts` without the haptics file | [sv1sjp's Mi Max 2 drivers](https://github.com/sv1sjp/mi-max2-oxygen-msm8953-nura-drivers), changed for kernel 7.1.3 |
+| Flashlight driver, downloaded by `build.sh` | [postmarketos-xiaomi-vince](https://github.com/kotXio/postmarketos-xiaomi-vince) by Kostiantyn Andriiuk |
+| Kernel, downloaded by `build.sh` | [msm8953-mainline](https://github.com/msm8953-mainline/linux) |
+| hexagonrpc, downloaded by `build.sh` | [linux-msm](https://github.com/linux-msm/hexagonrpc) |
