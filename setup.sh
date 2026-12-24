@@ -14,6 +14,8 @@ get pmaports https://gitlab.nura.eco/nura/pmaports.git bdab04d07fdc574fcf3a05d93
 get pmbootstrap https://gitlab.nura.eco/nura/pmbootstrap.git 1766d7e3661764f159cc9d9dc01f9ea8747582e0
 git -C src/ztconflo apply --reverse --check "$PWD/patches/ztconflo.patch" 2>/dev/null ||
   git -C src/ztconflo apply "$PWD/patches/ztconflo.patch"
+git -C src/ztOS apply --reverse --check "$PWD/patches/ztos.patch" 2>/dev/null ||
+  git -C src/ztOS apply "$PWD/patches/ztos.patch"
 d=src/ztos-devices/devices
 rm -rf "$d/xiaomi-oxygen"
 cp -R "$d/xiaomi-daisy" "$d/xiaomi-oxygen"
