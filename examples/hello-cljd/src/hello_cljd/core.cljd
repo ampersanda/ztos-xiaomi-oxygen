@@ -1,0 +1,29 @@
+(ns hello-cljd.core
+  "The smallest ClojureDart app: one number and a button that adds to it."
+  (:require ["package:flutter/material.dart" :as m]
+            [cljd.flutter :as f]))
+
+(defonce taps (atom 0))
+
+(defn main []
+  (f/run
+    (m/MaterialApp
+      .title "Hello ClojureDart"
+      .debugShowCheckedModeBanner false
+      .theme (m.ThemeData/dark))
+    .home
+    m/Scaffold
+    .body
+    m/Center
+    (m/Column
+      .mainAxisSize m.MainAxisSize/min
+      .children
+      [(m/Text "Hello from ClojureDart" .style (m/TextStyle .fontSize 26.0))
+       (m/SizedBox .height 24.0)
+       (f/widget
+         :watch [n taps]
+         (m/Text (str n) .style (m/TextStyle .fontSize 72.0)))
+       (m/SizedBox .height 24.0)
+       (m/FilledButton
+         .onPressed (fn [] (swap! taps inc) nil)
+         .child (m/Text "Tap" .style (m/TextStyle .fontSize 24.0)))])))
