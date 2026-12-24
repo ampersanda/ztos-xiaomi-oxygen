@@ -3,7 +3,7 @@
 This repo builds [ztOS](https://ztos.online) for the Xiaomi Mi Max 2 (`oxygen`). ztOS is Arch Linux ARM with a phone interface that looks like Windows Phone 8.1. The port is new and was tested on one phone on 24 December 2026.
 
 > [!WARNING]
-> **This port is experimental.** Do not use it on a phone you need every day. Parts of the phone do not work yet and you may have to flash the phone again.
+> **This port is experimental.** Do not install ztOS on a phone you need every day. Parts of the phone do not work yet and you may have to flash the phone again.
 >
 > **Flashing erases everything on the phone.** Back up your files and all partitions first. The bootloader must be unlocked. You do this at your own risk.
 
