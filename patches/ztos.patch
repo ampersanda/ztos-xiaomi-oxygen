@@ -650,7 +650,7 @@ index fd8eae7..5ae9467 100644
  	int w = raw.info.w, h = raw.info.h;
  	uint8_t *px = malloc((size_t)w * h * 4);
 diff --git a/ztmetro/camera/ztcamera.c b/ztmetro/camera/ztcamera.c
-index 74cca27..47376ae 100644
+index 74cca27..3213c92 100644
 --- a/ztmetro/camera/ztcamera.c
 +++ b/ztmetro/camera/ztcamera.c
 @@ -14,8 +14,8 @@
@@ -688,15 +688,17 @@ index 74cca27..47376ae 100644
  #define ROLL_DIR	"ztCamera"	/* ~/Pictures/ztCamera, where captures go */
  
  enum source_kind { SRC_SCENE, SRC_REPLAY, SRC_V4L2, SRC_RAW };
-@@ -98,6 +101,7 @@ static struct {
+@@ -98,6 +101,9 @@ static struct {
  static struct {
  	enum mode mode;
  	bool front, grid, recording, reviewing, about, menu;
++	bool flash;		/* the torch LED on for a rear photo */
++	uint32_t flash_on_at;	/* it is on, and the photo waits for the exposure; 0: not */
 +	bool png;		/* photos as PNG, not JPEG; kept in ~/.config/ztmetro/camera */
  	int timer_setting;	/* the self-timer: 0 off, or 3 / 10 seconds */
  	int timer_left;		/* counting down, -1 when not */
  	int ctl[N_CONTROLS];
-@@ -112,6 +116,9 @@ static struct {
+@@ -112,6 +118,9 @@ static struct {
  	uint32_t rec_start, rec_last_write;
  	size_t rec_bytes;
  	int rec_fd;
@@ -706,19 +708,21 @@ index 74cca27..47376ae 100644
  	char rec_path[384];
  	uint32_t frames, fps_clock;
  	int fps;
-@@ -145,7 +152,7 @@ static double dial_cy(void) { return zmc.height / 2; }
+@@ -145,7 +154,7 @@ static double dial_cy(void) { return zmc.height / 2; }
  static double thumb_y(void) { return zmc.height - 92; }
  #define THUMB_W	88
  #define THUMB_H	66
 -#define MENU_ITEMS	6
-+#define MENU_ITEMS	7
++#define MENU_ITEMS	8
  
  static void chrome_redraw_mark(void) { chrome_stale = true; }
  
-@@ -185,6 +192,109 @@ static void white_make(void) {
+@@ -185,6 +194,111 @@ static void white_make(void) {
  
  /* ---- the camera roll ------------------------------------------------------ */
  
++static int torch_get(const char *file);
++
 +static bool ends_with(const char *s, const char *end) {
 +	size_t n = strlen(s), m = strlen(end);
 +	return n > m && strcmp(s + n - m, end) == 0;
@@ -825,7 +829,7 @@ index 74cca27..47376ae 100644
  static void roll_scan(void) {
  	roll_count = 0;
  	last_path[0] = 0;
-@@ -195,8 +305,7 @@ static void roll_scan(void) {
+@@ -195,8 +309,7 @@ static void roll_scan(void) {
  	time_t newest = 0;
  	struct dirent *e;
  	while ((e = readdir(d))) {
@@ -835,7 +839,7 @@ index 74cca27..47376ae 100644
  			continue;
  		}
  		roll_count++;
-@@ -231,11 +340,11 @@ static void thumb_load(void) {
+@@ -231,11 +344,11 @@ static void thumb_load(void) {
  	if (!last_path[0]) {
  		return;
  	}
@@ -850,7 +854,7 @@ index 74cca27..47376ae 100644
  	chrome_redraw_mark();
  }
  
-@@ -683,7 +792,8 @@ static struct {
+@@ -683,7 +796,8 @@ static struct {
  
  static void *save_thread(void *unused) {
  	(void)unused;
@@ -860,7 +864,7 @@ index 74cca27..47376ae 100644
  	__atomic_store_n(&save.done, true, __ATOMIC_RELEASE);
  	return NULL;
  }
-@@ -713,9 +823,9 @@ static void capture_photo(void) {
+@@ -713,9 +827,9 @@ static void capture_photo(void) {
  	char path[320];
  	unsigned n = 0;
  	do {
@@ -872,7 +876,7 @@ index 74cca27..47376ae 100644
  		n++;
  	} while (access(path, F_OK) == 0 && n < 10000);
  	if (access(path, F_OK) == 0) {
-@@ -766,15 +876,33 @@ static void save_finish(void) {
+@@ -766,15 +880,33 @@ static void save_finish(void) {
  	note("saved %s", strrchr(save.path, '/') + 1);
  }
  
@@ -910,7 +914,7 @@ index 74cca27..47376ae 100644
  		note("cannot record: %s", strerror(errno));
  		return;
  	}
-@@ -794,15 +922,43 @@ static void record_stop(const char *why) {
+@@ -794,15 +926,43 @@ static void record_stop(const char *why) {
  		close(ui.rec_fd);
  		ui.rec_fd = -1;
  	}
@@ -955,7 +959,7 @@ index 74cca27..47376ae 100644
  	uint32_t now = zmc_now_ms();
  	if (now - ui.fps_clock >= 1000) {
  		ui.fps = (int)(ui.frames * 1000 / (now - ui.fps_clock));
-@@ -810,7 +966,7 @@ static void frame_arrived(void) {
+@@ -810,7 +970,7 @@ static void frame_arrived(void) {
  		ui.fps_clock = now;
  		chrome_redraw_mark();
  	}
@@ -964,19 +968,22 @@ index 74cca27..47376ae 100644
  		const uint8_t *data = cairo_image_surface_get_data(src.frame);
  		size_t left = (size_t)cairo_image_surface_get_stride(src.frame) * src.h;
  		while (left) {
-@@ -1239,8 +1395,9 @@ static void chrome_draw(cairo_t *cr) {
+@@ -1238,9 +1398,11 @@ static void chrome_draw(cairo_t *cr) {
+ 		} else if (src.kind == SRC_SCENE && device_path) {
  			src_label = "camera";
  		}
- 		snprintf(buf[3], 40, "source: %s", src_label);
+-		snprintf(buf[3], 40, "source: %s", src_label);
 -		snprintf(buf[4], 40, "camera roll (%d)", roll_count);
 -		snprintf(buf[5], 40, "about");
-+		snprintf(buf[4], 40, "save as: %s", ui.png ? "PNG" : "JPEG");
-+		snprintf(buf[5], 40, "camera roll (%d)", roll_count);
-+		snprintf(buf[6], 40, "about");
++		snprintf(buf[3], 40, "flash: %s", torch_get("brightness") < 0 ? "no light" : ui.flash ? "on" : "off");
++		snprintf(buf[4], 40, "source: %s", src_label);
++		snprintf(buf[5], 40, "save as: %s", ui.png ? "PNG" : "JPEG");
++		snprintf(buf[6], 40, "camera roll (%d)", roll_count);
++		snprintf(buf[7], 40, "about");
  		for (int i = 0; i < MENU_ITEMS; i++) {
  			labels[i] = buf[i];
  		}
-@@ -1270,8 +1427,8 @@ static void chrome_draw(cairo_t *cr) {
+@@ -1270,8 +1432,8 @@ static void chrome_draw(cairo_t *cr) {
  			"the dials drive the test scene; a real camera,",
  			"when one arrives, is driven through V4L2.",
  			"",
@@ -987,7 +994,7 @@ index 74cca27..47376ae 100644
  		};
  		for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
  			zmc_text_centred(cr, lines[i], FONT_REGULAR, 12, zmc.width / 2, y);
-@@ -1395,7 +1552,10 @@ static void overlay(int page) {
+@@ -1395,7 +1557,10 @@ static void overlay(int page) {
  	}
  	/* the viewfinder: the frame's middle, filling the screen */
  	if (src.kind == SRC_RAW) {
@@ -998,7 +1005,7 @@ index 74cca27..47376ae 100644
  	} else if (src.frame) {
  		int fw = cairo_image_surface_get_width(src.frame), fh = cairo_image_surface_get_height(src.frame);
  		double k = fmax((double)zmc.width / fw, (double)zmc.height / fh);
-@@ -1538,8 +1698,13 @@ static void aperture_toggle(void) {
+@@ -1538,8 +1703,13 @@ static void aperture_toggle(void) {
  static void facing_toggle(void) {
  	static bool ir_parked;	/* IR has no picture yet: the test scene shows, the next tap is rear */
  	if (src.kind == SRC_RAW || ir_parked) {
@@ -1014,7 +1021,84 @@ index 74cca27..47376ae 100644
  		ui.front = raw.cam == RAW_FRONT;
  		ir_parked = raw.cam == RAW_IR;
  		source_start(SRC_RAW);
-@@ -1597,12 +1762,7 @@ static void review_open(void) {
+@@ -1571,6 +1741,62 @@ static void dial_close(void) {
+ 	zmc_haptic("tap");
+ }
+ 
++#define TORCH		"/sys/class/leds/white:flash/"
++#define FLASH_MIN_MS	800	/* the exposure has seen the light by then */
++#define FLASH_MAX_MS	2500
++
++static int torch_get(const char *file) {
++	char path[80];
++	int v = -1;
++	snprintf(path, sizeof(path), TORCH "%s", file);
++	FILE *f = fopen(path, "r");
++	if (f) {
++		if (fscanf(f, "%d", &v) != 1) {
++			v = -1;
++		}
++		fclose(f);
++	}
++	return v;
++}
++
++static bool torch_set(int level) {
++	FILE *f = fopen(TORCH "brightness", "w");
++	if (!f) {
++		return false;
++	}
++	fprintf(f, "%d\n", level);
++	return fclose(f) == 0;
++}
++
++static void flash_end(void) {
++	if (ui.flash_on_at) {
++		ui.flash_on_at = 0;
++		torch_set(0);
++	}
++}
++
++/* a photo, with the light on first if it is asked for (and not on already) */
++static void take_photo(void) {
++	if (ui.flash_on_at) {
++		return;
++	}
++	if (ui.flash && !ui.front && src.kind == SRC_RAW && torch_get("brightness") == 0 &&
++			torch_set(torch_get("max_brightness"))) {
++		ui.flash_on_at = zmc_now_ms() | 1;	/* flash_tick takes the photo */
++		return;
++	}
++	capture_photo();
++}
++
++static void flash_tick(uint32_t now) {
++	uint32_t since = now - ui.flash_on_at;
++	if (ui.flash_on_at && now > ui.flash_on_at &&
++			(since > FLASH_MAX_MS || (since > FLASH_MIN_MS && raw.ae_settled))) {
++		capture_photo();
++		flash_end();
++	}
++}
++
+ static void capture_or_start(void) {
+ 	if (ui.mode == MODE_VIDEO) {
+ 		if (ui.recording) {
+@@ -1585,24 +1811,19 @@ static void capture_or_start(void) {
+ 		chrome_redraw_mark();
+ 		return;
+ 	}
+-	capture_photo();
++	take_photo();
+ }
+ 
+ static void timer_fire(void) {
+ 	ui.timer_left = -1;
+-	capture_photo();
++	take_photo();
+ }
+ 
+ static void review_open(void) {
  	cairo_surface_destroy(review_shot);
  	review_shot = NULL;
  	if (last_path[0]) {
@@ -1028,19 +1112,22 @@ index 74cca27..47376ae 100644
  	}
  	if (review_shot) {
  		ui.reviewing = true;
-@@ -1761,8 +1921,9 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+@@ -1760,9 +1981,11 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+ 			case 1: ui.grid = !ui.grid; break;
  			case 2: ui.timer_setting = ui.timer_setting == 0 ? 3 : ui.timer_setting == 3 ? 10 : 0;
  				break;
- 			case 3: source_cycle(); break;
+-			case 3: source_cycle(); break;
 -			case 4: ui.menu = false; review_open(); return true;
 -			case 5: ui.about = true; break;
-+			case 4: format_toggle(); break;
-+			case 5: ui.menu = false; review_open(); return true;
-+			case 6: ui.about = true; break;
++			case 3: ui.flash = !ui.flash; break;
++			case 4: source_cycle(); break;
++			case 5: format_toggle(); break;
++			case 6: ui.menu = false; review_open(); return true;
++			case 7: ui.about = true; break;
  			}
  			ui.menu = false;
  			zmc_haptic("tap");
-@@ -1794,6 +1955,24 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+@@ -1794,6 +2017,25 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
  static void v4l2_ready(int fd, void *data);
  
  static void tick(void) {
@@ -1050,6 +1137,7 @@ index 74cca27..47376ae 100644
 +		record_stop("recorded");	/* nothing is drawn, so there is nothing to record */
 +	}
 +	if (!zmc.active && !ui.recording) {
++		flash_end();
 +		if (was_active && src.kind == SRC_RAW && raw.fd >= 0) {
 +			raw_close();	/* and the sensor off */
 +			parked = true;
@@ -1065,7 +1153,15 @@ index 74cca27..47376ae 100644
  	uint32_t now = zmc_now_ms();
  	static uint32_t last_scene;
  	if (ui.dial >= 0 && !ui.dial_closing) {
-@@ -1988,6 +2167,7 @@ int main(int argc, char **argv) {
+@@ -1827,6 +2069,7 @@ static void tick(void) {
+ 	if (ui.recording && now - ui.rec_start >= 1000) {
+ 		chrome_redraw_mark();	/* the clock in the corner */
+ 	}
++	flash_tick(now);
+ 	if (chrome_stale || ui.dial_anim > 0) {
+ 		zmc_present();
+ 	}
+@@ -1988,6 +2231,7 @@ int main(int argc, char **argv) {
  	snprintf(pics, sizeof(pics), "%s/Pictures", home ? home : ".");
  	mkdir(pics, 0755);
  	mkdir(roll_dir, 0755);	/* captures fail quietly without it */
@@ -1073,6 +1169,14 @@ index 74cca27..47376ae 100644
  	int dial_arg = -1;
  	const char *out_png = NULL;
  	for (int i = 1; i < argc; i++) {
+@@ -2020,6 +2264,7 @@ int main(int argc, char **argv) {
+ 		device_path = "/dev/video0";
+ 	}
+ 	int status = zmc_run(&camera, 0);
++	flash_end();
+ 	record_stop(NULL);
+ 	source_stop();
+ 	return status;
 diff --git a/ztmetro/perfd/zrnperfd.c b/ztmetro/perfd/zrnperfd.c
 index 66dc8af..a248097 100644
 --- a/ztmetro/perfd/zrnperfd.c

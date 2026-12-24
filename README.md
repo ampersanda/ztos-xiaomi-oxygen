@@ -56,7 +56,7 @@ Measured on the phone on 24 December 2026.
 
 Still slow: opening Android apps ([#14](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/14)), one in ten frames while swiping ([#15](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/15)), video recording ([#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16)) and browsers without the GPU ([#17](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17)). Battery use with the screen off was not measured ([#13](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/13)).
 
-The camera app now saves JPEG. You can switch back to PNG in its "..." menu.
+The camera app now saves JPEG. You can switch back to PNG in its "..." menu. The same menu turns on the flash for rear photos, which needs the driver pack.
 
 ## Build
 

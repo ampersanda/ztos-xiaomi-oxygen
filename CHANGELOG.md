@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Driver pack for the speaker, both cameras, the flashlight and vibration
-- Camera app: front camera, live view at 22 to 24 frames per second, JPEG photos and MP4 video with sound
+- Camera app: front camera, live view at 22 to 24 frames per second, JPEG photos, a flash for rear photos and MP4 video with sound
 - The camera app no longer uses the CPU when it is hidden
 - The power service no longer switches modes on an idle phone
 - Lighter compile on the first launch of Android apps
