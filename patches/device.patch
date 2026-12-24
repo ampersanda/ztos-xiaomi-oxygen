@@ -1,0 +1,41 @@
+--- a/device.toml
++++ b/device.toml
+@@ -2,2 +2,2 @@
+-codename = "xiaomi-daisy"
+-name = "Xiaomi Mi A2 Lite"
++codename = "xiaomi-oxygen"
++name = "Xiaomi Mi Max 2"
+@@ -5 +5 @@
+-status = "tested"
++status = "untested"
+@@ -9,3 +9,2 @@
+-pmaports_commit = "2254bfcf53d13d79136e9c5187480a3582f32cad"
+-# device-xiaomi-daisy is archived in favour of the generic msm8953 port
+-# (lk2nd + extlinux), which pmOS installs on daisy too
++pmaports_commit = "bdab04d07fdc574fcf3a05d93cc65474fb1a8ecd"
++# no device package of its own: the generic msm8953 port (lk2nd + extlinux)
+@@ -14 +13 @@
+-# firmware-qcom-msm8953 carries daisy's a506 zap shader (qcom/msm8953/xiaomi/daisy);
++# firmware-qcom-msm8953 carries oxygen's a506 zap shader (qcom/msm8953/xiaomi/oxygen);
+@@ -23 +22 @@
+-artifacts_sha256 = "3baf92d93e263dceab0bf361f721f437473169db609cd966cde80300d17d3718"
++artifacts_sha256 = ""
+@@ -40 +39 @@
+-dtb = "qcom/msm8953-xiaomi-daisy"
++dtb = "qcom/msm8953-xiaomi-oxygen"
+@@ -59,5 +57,0 @@
+-
+-[verified]
+-date = "2026-11-06"
+-by = "eri"
+-checklist = {ztmetro = "pass", display = "pass", touch = "pass", gpu = "pass", wifi = "pass", vibrator = "pass", audio = "pass", battery = "pass", suspend = "pass", modem = "pass", ial = "pass", android = "n/a"}
+--- a/overlay/vendor/ztos/manifest.toml
++++ b/overlay/vendor/ztos/manifest.toml
+@@ -1 +1 @@
+-# ztOSIAL manifest: Xiaomi Mi A2 Lite (xiaomi-daisy), Snapdragon 625 (msm8953),
++# ztOSIAL manifest: Xiaomi Mi Max 2 (xiaomi-oxygen), Snapdragon 625 (msm8953),
+@@ -6,2 +6,2 @@
+-codename = "xiaomi-daisy"
+-name = "Xiaomi Mi A2 Lite"
++codename = "xiaomi-oxygen"
++name = "Xiaomi Mi Max 2"

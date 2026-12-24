@@ -1,0 +1,57 @@
+diff --git a/ztconflo/config.py b/ztconflo/config.py
+index 8a517cf..03af669 100644
+--- a/ztconflo/config.py
++++ b/ztconflo/config.py
+@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
+ from pathlib import Path
+ 
+ CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "ztconflo"
+-PMAPORTS_URL = "https://gitlab.postmarketos.org/postmarketOS/pmaports.git"
++PMAPORTS_URL = "https://gitlab.nura.eco/nura/pmaports.git"
+ ALARM_MIRROR = "http://mirror.archlinuxarm.org/$arch/$repo"
+ USB_HOST = "172.16.42.1"          # the phone, on postmarketOS-style USB networking
+ DEFAULT_USER = "ztos"
+diff --git a/ztconflo/rootfs.py b/ztconflo/rootfs.py
+index 09fb2f7..22b7317 100644
+--- a/ztconflo/rootfs.py
++++ b/ztconflo/rootfs.py
+@@ -58,14 +58,24 @@ SigLevel = Required DatabaseOptional
+ LocalFileSigLevel = Optional
+ ParallelDownloads = 5
+ DisableSandbox
++DisableDownloadTimeout
++CacheDir = {CACHE / 'pkg'}
+ 
+ [core]
++Server = http://ca.us.mirror.archlinuxarm.org/$arch/$repo
++Server = http://tw.mirror.archlinuxarm.org/$arch/$repo
+ Server = {ALARM_MIRROR}
+ [extra]
++Server = http://ca.us.mirror.archlinuxarm.org/$arch/$repo
++Server = http://tw.mirror.archlinuxarm.org/$arch/$repo
+ Server = {ALARM_MIRROR}
+ [alarm]
++Server = http://ca.us.mirror.archlinuxarm.org/$arch/$repo
++Server = http://tw.mirror.archlinuxarm.org/$arch/$repo
+ Server = {ALARM_MIRROR}
+ [aur]
++Server = http://ca.us.mirror.archlinuxarm.org/$arch/$repo
++Server = http://tw.mirror.archlinuxarm.org/$arch/$repo
+ Server = {ALARM_MIRROR}
+ """)
+     return conf
+@@ -104,7 +114,13 @@ def _fetch_keyring(dest: Path) -> Path:
+ def pacstrap(run: Runner, root: Path, conf: Path, extra: list[str], jobs: int) -> None:
+     packages = list(dict.fromkeys(BASE + BUILD_DEPS + SDK_DEPS + extra))     # once each, in order
+     run.run(["mkdir", "-p", root], root=True)
+-    run.run(["pacstrap", "-C", conf, "-G", "-M", root, *packages], root=True)
++    # -c: the conf's CacheDir, so a retry after a dropped mirror keeps what it has
++    run.run(["mkdir", "-p", CACHE / "pkg"], root=True)
++    cmd = ["pacstrap", "-c", "-C", conf, "-G", "-M", root, *packages]
++    for _ in range(3):
++        if run.run(cmd, root=True, check=False).returncode == 0:
++            return
++    run.run(cmd, root=True)
+ 
+ 
+ def kernel_side(run: Runner, root: Path, kernel_tree: Path) -> None:
