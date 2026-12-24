@@ -19,19 +19,44 @@ Taken on the phone on 24 December 2026.
 
 ## What works
 
-| Part | State |
-|---|---|
-| Screen, touch, battery and charging | Works |
-| Wi-Fi | Works |
-| ATL for Android apps | F-Droid opens. WhatsApp 2.27.1.71 needs a newer ATL than the image has |
-| CPU speed and heat limit | Up to 2.02 GHz, slows down from 70 °C |
-| Compressed swap | 1.8 GB |
-| Waydroid | Boots with the settings in `waydroid.cfg.example` but is slow |
-| Bluetooth | Turns on, pairing not tested |
-| Calls, SMS and mobile data | Not tested |
-| Headphones and vibration | Not tested |
-| Speaker and earpiece | Does not work yet |
-| Cameras and flashlight | Does not work yet |
+"Driver pack" means you add it after flashing. See [drivers/README.md](drivers/README.md).
+
+| Part | State | Issue |
+|---|---|---|
+| Screen, touch, battery and charging | Works | |
+| Wi-Fi | Works | |
+| Speaker | Works with the driver pack | [#10](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/10) |
+| Microphone | Works | |
+| Rear camera, 12 MP with autofocus | Works with the driver pack. Indoor photos are too dark | [#11](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/11) [#20](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/20) |
+| Front camera, 5 MP | Works with the driver pack | [#11](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/11) |
+| Video recording | MP4 with sound, about 11 frames per second | [#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16) |
+| Flashlight | Works with the driver pack | [#11](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/11) |
+| Vibration | Works with the driver pack | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
+| Bluetooth | Finds devices, pairing not tested | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
+| Calls, SMS, mobile data and headphones | Not tested | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
+| Calls and SMS after startup | Ready only after 61 seconds without a SIM | [#5](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/5) |
+| Android apps with ATL | F-Droid opens. WhatsApp reaches its welcome screen with ATL build 48 | [#8](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/8) |
+| Waydroid | Boots with the settings in `waydroid.cfg.example`. The first setup was very slow and was not tested again | [#9](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/9) |
+| Flutter apps | Work, also with ClojureDart. See [Flutter apps](#flutter-apps) | |
+
+## Performance
+
+Measured on the phone on 24 December 2026.
+
+| Change | Before | After | Issue |
+|---|---|---|---|
+| CPU limit raised from 1.42 to 2.02 GHz, time for the same work | 14.1 s | 10.8 s | [#3](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/3) |
+| Compressed swap | none | 1.8 GB | [#2](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/2) |
+| Power mode switches in 5 idle minutes | 34 | 0 | [#4](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/4) |
+| Late frames while swiping | 13% | 10% | [#1](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/1) [#4](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/4) |
+| First launch of WhatsApp | about 4.5 min | 70 s | [#6](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/6) |
+| Memory in use when idle | 937 MB | 696 MB | [#7](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/7) |
+| CPU used by the hidden camera app | 37% | 0% | [#7](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/7) |
+| Saving a 12 MP photo, PNG before and JPEG after | about 15 s | 4.5 s | [#18](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/18) |
+
+Still slow: opening Android apps ([#14](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/14)), one in ten frames while swiping ([#15](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/15)), video recording ([#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16)) and browsers without the GPU ([#17](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17)). Battery use with the screen off was not measured ([#13](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/13)).
+
+The camera app now saves JPEG. You can switch back to PNG in its "..." menu.
 
 ## Build
 
@@ -43,6 +68,10 @@ You need a computer with an ARM64 processor, Podman and about 40 GB of free spac
 ```
 
 `setup.sh` downloads the sources at the commits used for this port and adds the Mi Max 2 files. `build.sh` makes the images in `out/`.
+
+The fixes to the camera app and the power service are in `patches/ztos.patch`. They were built and tested on the phone. An image with this patch has not been built yet.
+
+WhatsApp needs a newer Android runtime than the image has. `build-atl.sh` builds it and prints how to install it.
 
 ## Flash
 
@@ -60,15 +89,37 @@ The image has the user `alarm` with the password `alarm` and SSH is on. Change t
 
 `caffeinate on` keeps the screen awake and `caffeinate off` puts the timeout back.
 
+## Flutter apps
+
+Flutter apps run on ztOS as normal Linux apps. `examples/hello-cljd` is a small one in [ClojureDart](https://github.com/tensegritics/ClojureDart) with a counter and a button. It takes 22 MB and about 160 MB of memory.
+
+Install Flutter on the phone once. It takes 1.1 GB.
+
+```sh
+sudo pacman -S --needed git clang cmake ninja pkgconf gtk3
+git clone -b 3.44.8 --depth 1 https://github.com/flutter/flutter.git ~/flutter
+```
+
+Then run this on a computer with Flutter and the Clojure CLI:
+
+```sh
+cd examples/hello-cljd
+./run.sh alarm@172.16.42.1
+```
+
+ClojureDart is compiled on the computer and the app is built on the phone in about 3 minutes. The app then shows up in the app list. The window has no title bar because ztOS gives every app the whole screen.
+
 ## Credits
 
 - [ztOS and ztConflo](https://github.com/Zerone-Laboratories) by Zerone Laboratories
 - The [Xiaomi Mi A2 Lite port](https://github.com/Noxyntious/ztos-devices) by Noxyntious which this port is based on
 - [msm8953-mainline](https://github.com/msm8953-mainline) and postmarketOS (now Nura) for the kernel, lk2nd and device tree
-- The SIM wait setting from sv1sjp's Mi Max 2 drivers
+- [sv1sjp's Mi Max 2 drivers](https://github.com/sv1sjp/mi-max2-oxygen-msm8953-nura-drivers) for the camera and speaker drivers, their device tree files and the SIM wait setting
+- [postmarketos-xiaomi-vince](https://github.com/kotXio/postmarketos-xiaomi-vince) by Kostiantyn Andriiuk for the flashlight driver
+- [hexagonrpc](https://github.com/linux-msm/hexagonrpc) for the service the speaker needs
 
 The Mi A2 Lite device files have no license so `setup.sh` downloads them instead of copying them here.
 
 ## License
 
-GPL-3.0. The files in `overlay/usr/share/alsa/ucm2` keep the BSD license next to them. The SIM wait file is GPL-2.0-or-later.
+GPL-3.0. The files in `overlay/usr/share/alsa/ucm2` keep the BSD license next to them. The SIM wait file is GPL-2.0-or-later. The drivers and `patches/ztos.patch` keep the license of the code they come from, which is written in each file.

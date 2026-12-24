@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Driver pack for the speaker, both cameras, the flashlight and vibration
+- Camera app: front camera, live view at 22 to 24 frames per second, JPEG photos and MP4 video with sound
+- The camera app no longer uses the CPU when it is hidden
+- The power service no longer switches modes on an idle phone
+- Lighter compile on the first launch of Android apps
+- Script that builds ATL 48, which WhatsApp needs
+- Example app in Flutter and ClojureDart
 - CPU limits for this phone in place of the Galaxy S9 limits. With an app open the same work took 10.8 seconds and not 14.1
 - The heat limit now reads this phone's CPU and GPU sensors
 - 1.8 GB of compressed swap
