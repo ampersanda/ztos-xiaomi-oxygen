@@ -1,3 +1,12 @@
 #!/bin/sh
-# Android apps: light compile on first launch. A full one takes 4 minutes for WhatsApp here and starts no faster
-exec /usr/bin/dex2oat "$@" --compiler-filter=quicken
+# Android apps: light compile on first launch (a full one takes 4 minutes for WhatsApp here).
+# The result is used only when the class path recorded in it is the one the app is later loaded with:
+# ATL loads an app after ghax.jar, below api-impl.jar, and code an app loads later on its own below api-impl.jar. Without this ART rejects the file on every
+# launch ("ClassLoaderContext mismatch" in the app's log) and checks all of the app's code again.
+d=/usr/lib/art/../java/dex/android_translation_layer
+for a in "$@"; do case "$a" in
+  --dex-file=*/ztos/android/apks/*) set -- "$@" "--class-loader-context=PCL[$d/ghax.jar];PCL[$d/api-impl.jar]" ;;
+  --dex-file=$d/api-impl.jar|--dex-file=$d/framework-res.apk|--dex-file=/usr/lib/java/*) ;;
+  --dex-file=*) set -- "$@" "--class-loader-context=PCL[];PCL[$d/api-impl.jar]" ;;
+esac; done
+exec /usr/bin/dex2oat "$@" --compiler-filter=${ZTOS_DEX_FILTER:-quicken}

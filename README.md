@@ -27,9 +27,9 @@ Taken on the phone on 24 December 2026.
 | Wi-Fi | Works | |
 | Speaker | Works with the driver pack | [#10](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/10) |
 | Microphone | Works | |
-| Rear camera, 12 MP with autofocus | Works with the driver pack. Indoor photos are too dark | [#11](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/11) [#20](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/20) |
+| Rear camera, 12 MP with autofocus | Works with the driver pack. Indoor exposure was fixed and still needs a check by eye | [#11](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/11) [#20](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/20) |
 | Front camera, 5 MP | Works with the driver pack | [#11](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/11) |
-| Video recording | MP4 with sound, about 11 frames per second | [#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16) |
+| Video recording | MP4 with sound, 720x960 at 24 frames per second | [#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16) |
 | Flashlight | Works with the driver pack | [#11](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/11) |
 | Vibration | Works with the driver pack | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
 | Bluetooth | Finds devices, pairing not tested | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
@@ -48,13 +48,18 @@ Measured on the phone on 24 December 2026.
 | CPU limit raised from 1.42 to 2.02 GHz, time for the same work | 14.1 s | 10.8 s | [#3](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/3) |
 | Compressed swap | none | 1.8 GB | [#2](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/2) |
 | Power mode switches in 5 idle minutes | 34 | 0 | [#4](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/4) |
-| Late frames while swiping | 13% | 10% | [#1](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/1) [#4](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/4) |
+| Late frames while swiping | 13% | 2 to 3% | [#1](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/1) [#4](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/4) [#15](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/15) |
 | First launch of WhatsApp | about 4.5 min | 70 s | [#6](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/6) |
 | Memory in use when idle | 937 MB | 696 MB | [#7](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/7) |
 | CPU used by the hidden camera app | 37% | 0% | [#7](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/7) |
-| Saving a 12 MP photo, PNG before and JPEG after | about 15 s | 4.5 s | [#18](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/18) |
+| Saving a 12 MP photo, PNG before and JPEG after | about 15 s | 1.7 s | [#18](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/18) |
+| Second launch of WhatsApp | 33 s | 12 s | [#14](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/14) |
+| Video recording, frames per second | 11 | 24 | [#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16) |
+| WebGL test page in Brave, software drawing before and GPU after | 6 fps | 17 fps | [#17](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17) |
 
-Still slow: opening Android apps ([#14](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/14)), one in ten frames while swiping ([#15](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/15)), video recording ([#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16)) and browsers without the GPU ([#17](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17)). Battery use with the screen off was not measured ([#13](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/13)).
+Chrome and Brave draw on the GPU when started with `FD_MESA_DEBUG=sysmem` in the environment ([#17](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17)).
+
+Battery use with the screen off was not measured ([#13](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/13)).
 
 The camera app now saves JPEG. You can switch back to PNG in the "..." menu. The same menu turns on the flash for rear photos, which needs the driver pack.
 

@@ -1,3 +1,28 @@
+diff --git a/os/overlay/usr/local/bin/ztos-android b/os/overlay/usr/local/bin/ztos-android
+index b4f1fcb..1495f41 100755
+--- a/os/overlay/usr/local/bin/ztos-android
++++ b/os/overlay/usr/local/bin/ztos-android
+@@ -545,8 +545,9 @@ def watch_compilation(parent, identity, lock_fd):
+         pipe_message(shell, 'android-compile %d 0' % parent)
+ 
+ 
+-def launch(path, arguments):
+-    metadata = apk_metadata(path)
++def launch(path, arguments, metadata=None):
++    # Reading the app's name out of a large APK takes 8 s on a phone. An installed app has it on record
++    metadata = metadata or apk_metadata(path)
+     ensure_runtime()
+     binary = shutil.which('android-translation-layer')
+     if not binary:
+@@ -670,7 +671,7 @@ def main():
+             runtime_dir = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/'+str(os.getuid())))
+             pipe_message(runtime_dir/'ztmetro.ctl', 'focus waydroid.'+args.package)
+         else:
+-            launch(Path(metadata['apk']), args.arguments)
++            launch(Path(metadata['apk']), args.arguments, metadata)
+     elif args.command == 'sync':
+         for change in sync_waydroid(): print(change)
+         for metadata in installed().values():
 diff --git a/ztmetro/Makefile b/ztmetro/Makefile
 index 6be9cc6..023b30a 100644
 --- a/ztmetro/Makefile
@@ -12,7 +37,7 @@ index 6be9cc6..023b30a 100644
  settings/ztsettings: settings/ztsettings.c settings/boostpage.h $(CORE_DEPS)
  	$(APP_BUILD) -o $@ settings/ztsettings.c $(CORE) $(APP_LIBS) -lcrypt
 diff --git a/ztmetro/camera/camss-source.h b/ztmetro/camera/camss-source.h
-index bfd2c28..0fc5afd 100644
+index bfd2c28..17f25c6 100644
 --- a/ztmetro/camera/camss-source.h
 +++ b/ztmetro/camera/camss-source.h
 @@ -6,13 +6,15 @@
@@ -34,7 +59,7 @@ index bfd2c28..0fc5afd 100644
   * Exposure and gain are the sensor's V4L2 controls; focus is the lens' when the
   * device tree joins one to the sensor (lens-focus).
   * Included by raw-source.h, after its state.
-@@ -21,26 +23,31 @@
+@@ -21,26 +23,32 @@
  
  #define CS_MEDIA	"/dev/media0"
  #define CS_CSID		"msm_csid0"
@@ -63,6 +88,7 @@ index bfd2c28..0fc5afd 100644
 +	int full_w, full_h, view_w, view_h;
  	int lens_min, lens_max;
  	long line_len;			/* pixels per line, blanking included: exposure's unit */
++	double line_time;		/* and how long one lasts, in seconds */
  	double k;			/* the last mode change: old line length over new */
  	uint32_t pixfmt;
  	bool streaming;
@@ -71,7 +97,21 @@ index bfd2c28..0fc5afd 100644
  
  static bool cs_ioctl(int fd, unsigned long req, void *arg) {
  	int r;
-@@ -92,22 +99,35 @@ static bool cs_probe(void) {
+@@ -63,6 +71,13 @@ static int cs_ctrl_get(int fd, uint32_t id, int *min, int *max) {
+ 	return cs_ioctl(fd, VIDIOC_G_CTRL, &c) ? c.value : -1;
+ }
+ 
++/* a 64-bit control, as the pixel rate is */
++static long long cs_ctrl_get64(int fd, uint32_t id) {
++	struct v4l2_ext_control c = { .id = id };
++	struct v4l2_ext_controls all = { .which = V4L2_CTRL_WHICH_CUR_VAL, .count = 1, .controls = &c };
++	return cs_ioctl(fd, VIDIOC_G_EXT_CTRLS, &all) ? c.value64 : -1;
++}
++
+ static bool cs_ctrl_set(int fd, uint32_t id, int value) {
+ 	struct v4l2_control c = { .id = id, .value = value };
+ 	return fd >= 0 && cs_ioctl(fd, VIDIOC_S_CTRL, &c);
+@@ -92,22 +107,35 @@ static bool cs_probe(void) {
  		return false;
  	}
  	FILE *p = popen("media-ctl -d " CS_MEDIA " -p 2>/dev/null", "r");
@@ -113,7 +153,7 @@ index bfd2c28..0fc5afd 100644
  		return false;
  	}
  	cs.probed = 1;
-@@ -150,7 +170,7 @@ static void cs_buffers_free(void) {
+@@ -150,7 +178,7 @@ static void cs_buffers_free(void) {
  		cs_ioctl(cs.vid, VIDIOC_REQBUFS, &rb);
  	}
  	cs.nbuf = 0;
@@ -122,7 +162,7 @@ index bfd2c28..0fc5afd 100644
  }
  
  static void cs_stop(void) {
-@@ -176,14 +196,19 @@ static bool cs_pipeline(int w, int h, uint32_t code) {
+@@ -176,14 +204,19 @@ static bool cs_pipeline(int w, int h, uint32_t code) {
  		fprintf(stderr, "ztcamera: CAMSS: sensor code 0x%x is not 10-bit Bayer\n", code);
  		return false;
  	}
@@ -146,7 +186,30 @@ index bfd2c28..0fc5afd 100644
  	if (system(cmd) != 0) {
  		fprintf(stderr, "ztcamera: CAMSS: media pipeline at %dx%d failed\n", w, h);
  		return false;
-@@ -277,19 +302,21 @@ static bool cs_mode(int w, int h) {
+@@ -194,6 +227,7 @@ static bool cs_pipeline(int w, int h, uint32_t code) {
+ /* One mode, streaming: the pipeline, the node's format, buffers out as DMA-BUFs. */
+ static bool cs_mode(int w, int h) {
+ 	long was_line = cs.line_len;
++	double was_time = cs.line_time;
+ 	cs_stop();
+ 	struct v4l2_subdev_format sf = { .which = V4L2_SUBDEV_FORMAT_ACTIVE, .pad = 0 };
+ 	if (!cs_ioctl(cs.sub, VIDIOC_SUBDEV_G_FMT, &sf)) {
+@@ -267,7 +301,13 @@ static bool cs_mode(int w, int h) {
+ 	/* exposure counts lines; a line is the width and its blanking */
+ 	int hb = cs_ctrl_get(cs.sub, V4L2_CID_HBLANK, NULL, NULL);
+ 	cs.line_len = w + (hb > 0 ? hb : 0);
+-	cs.k = was_line > 0 ? (double)was_line / cs.line_len : 1;
++	/* The same exposure in the new mode's lines goes by a line's time, not its length: the IMX386's
++	 * clock is 3.4 times faster for a full photo than for the viewfinder, and going by length
++	 * alone gave a photo 0.3 of the exposure the viewfinder had (rear photos too dark indoors) */
++	long long rate = cs_ctrl_get64(cs.sub, V4L2_CID_PIXEL_RATE);
++	cs.line_time = rate > 0 ? (double)cs.line_len / (double)rate : 0;
++	cs.k = was_time > 0 && cs.line_time > 0 ? was_time / cs.line_time :
++		was_line > 0 ? (double)was_line / cs.line_len : 1;
+ 	int lo, hi;
+ 	if (cs_ctrl_get(cs.sub, V4L2_CID_EXPOSURE, &lo, &hi) >= 0) {
+ 		raw.coarse_max = hi;
+@@ -277,19 +317,21 @@ static bool cs_mode(int w, int h) {
  
  static void cs_exposure(int lines, int g) {
  	cs_ctrl_set(cs.sub, V4L2_CID_EXPOSURE, lines < 1 ? 1 : lines > raw.coarse_max ? raw.coarse_max : lines);
@@ -172,7 +235,7 @@ index bfd2c28..0fc5afd 100644
  	}
  	if (sscanf(cmd, "exp %d %d", &a, &b) == 2) {
  		cs_exposure(a, b);
-@@ -299,33 +326,52 @@ static bool cs_say(const char *cmd) {
+@@ -299,33 +341,52 @@ static bool cs_say(const char *cmd) {
  		return cs_ctrl_set(cs.lens, V4L2_CID_FOCUS_ABSOLUTE,
  			cs.lens_min + (int)((long)a * (cs.lens_max - cs.lens_min) / 511));
  	}
@@ -237,8 +300,11 @@ index bfd2c28..0fc5afd 100644
  }
  
  static void cs_close(void) {
-@@ -337,15 +383,17 @@ static void cs_close(void) {
+@@ -335,17 +396,20 @@ static void cs_close(void) {
+ 	if (cs.lens >= 0) close(cs.lens);
+ 	cs.vid = cs.sub = cs.lens = -1;
  	cs.line_len = 0;
++	cs.line_time = 0;
  }
  
 -static bool cs_open(void) {
@@ -259,7 +325,7 @@ index bfd2c28..0fc5afd 100644
  		cs_close();
  		return false;
  	}
-@@ -357,7 +405,7 @@ static bool cs_open(void) {
+@@ -357,7 +421,7 @@ static bool cs_open(void) {
  	/* the largest size the sensor offers is the photo's */
  	struct v4l2_subdev_format sf = { .which = V4L2_SUBDEV_FORMAT_ACTIVE, .pad = 0 };
  	cs_ioctl(cs.sub, VIDIOC_SUBDEV_G_FMT, &sf);
@@ -268,7 +334,7 @@ index bfd2c28..0fc5afd 100644
  	for (unsigned i = 0; i < 16; i++) {
  		struct v4l2_subdev_frame_size_enum fse = { .index = i, .pad = 0, .code = sf.format.code,
  			.which = V4L2_SUBDEV_FORMAT_ACTIVE };
-@@ -366,9 +414,19 @@ static bool cs_open(void) {
+@@ -366,9 +430,19 @@ static bool cs_open(void) {
  			cs.full_w = fse.max_width;
  			cs.full_h = fse.max_height;
  		}
@@ -291,11 +357,16 @@ index bfd2c28..0fc5afd 100644
  		return false;
  	}
 diff --git a/ztmetro/camera/raw-source.h b/ztmetro/camera/raw-source.h
-index fd8eae7..5ae9467 100644
+index fd8eae7..e1bba25 100644
 --- a/ztmetro/camera/raw-source.h
 +++ b/ztmetro/camera/raw-source.h
-@@ -20,11 +20,15 @@
+@@ -18,13 +18,20 @@
+ #include <EGL/eglext.h>
+ #include <GLES2/gl2.h>
  #include <GLES2/gl2ext.h>
++#include <GLES3/gl3.h>	/* a fence, to know when the GPU has drawn a video frame */
++#include <linux/dma-buf.h>
++#include <linux/udmabuf.h>
  
  #define RAW_DEV		"/dev/zrn-cam"
 -#define RAW_BUFS	4
@@ -311,7 +382,7 @@ index fd8eae7..5ae9467 100644
  #define AE_TARGET	170.0		/* mean green above black, of 959: about 0.18 linear, mid grey */
  #define AE_EVERY	4		/* frames: the sensor takes a new exposure two frames later */
  #define AF_SETTLE	3		/* frames at a lens position before it is scored */
-@@ -55,7 +59,10 @@ static struct {
+@@ -55,7 +62,10 @@ static struct {
  	/* what the frame becomes */
  	unsigned out_tex, fbo;
  	int out_w, out_h;
@@ -323,7 +394,7 @@ index fd8eae7..5ae9467 100644
  	int disp, d_pitch, d_step;
  	/* the loops */
  	float gain[3];
-@@ -73,7 +80,6 @@ static struct {
+@@ -73,7 +83,6 @@ static struct {
  	enum { RAW_ZRN, RAW_CAMSS } backend;
  	int first[2];
  	bool packed;
@@ -331,7 +402,7 @@ index fd8eae7..5ae9467 100644
  } raw = { .fd = -1, .dmabuf = -1, .gain = { 1, 1, 1 }, .coarse = 8000, .again = 64 };
  
  static const char *const raw_stop_why[] = { "running", "stopped", "idle", "time limit",
-@@ -215,7 +221,7 @@ static bool raw_open(enum raw_cam cam) {
+@@ -215,7 +224,7 @@ static bool raw_open(enum raw_cam cam) {
  		return false;
  	}
  	if (access(RAW_DEV, F_OK) != 0) {
@@ -340,7 +411,7 @@ index fd8eae7..5ae9467 100644
  			return false;
  		}
  		raw.backend = RAW_CAMSS;
-@@ -224,7 +230,8 @@ static bool raw_open(enum raw_cam cam) {
+@@ -224,7 +233,8 @@ static bool raw_open(enum raw_cam cam) {
  		raw.again = 64;
  		raw.wb_set = false;
  		raw.gain[0] = raw.gain[1] = raw.gain[2] = 1;
@@ -350,7 +421,7 @@ index fd8eae7..5ae9467 100644
  		raw_set_exposure(raw.coarse, raw.again);
  		raw_focus_start();
  		if (cs.lens < 0) {
-@@ -475,8 +482,8 @@ static GLuint raw_program(const char *vs, const char *fs) {
+@@ -475,8 +485,8 @@ static GLuint raw_program(const char *vs, const char *fs) {
  }
  
  static bool raw_gl(void) {
@@ -361,7 +432,7 @@ index fd8eae7..5ae9467 100644
  	}
  	static const char vs[] =
  		"attribute vec2 position; attribute vec2 texcoord; varying vec2 uv;"
-@@ -486,16 +493,37 @@ static bool raw_gl(void) {
+@@ -486,16 +496,37 @@ static bool raw_gl(void) {
  		"precision highp float; varying vec2 uv; uniform sampler2D bayer;"
  		"uniform vec2 size; uniform vec4 unpack; uniform vec2 first; uniform vec3 gain;"
  		"uniform mat3 ccm; uniform float black; uniform float shade;"
@@ -406,7 +477,7 @@ index fd8eae7..5ae9467 100644
  		" float c=px(0.,0.);"
  		" float n1=px(0.,-1.),s1=px(0.,1.),w1=px(-1.,0.),e1=px(1.,0.);"
  		" float n2=px(0.,-2.),s2=px(0.,2.),w2=px(-2.,0.),e2=px(2.,0.);"
-@@ -505,11 +533,11 @@ static bool raw_gl(void) {
+@@ -505,11 +536,11 @@ static bool raw_gl(void) {
  		" float opp=(6.*c+2.*d-1.5*(n2+s2+w2+e2))/8.;"
  		" float rowh=(5.*c+4.*(w1+e1)-(w2+e2)-d+.5*(n2+s2))/8.;"	/* same colour left and right */
  		" float rowv=(5.*c+4.*(n1+s1)-(n2+s2)-d+.5*(w2+e2))/8.;"
@@ -419,7 +490,7 @@ index fd8eae7..5ae9467 100644
  		" v=(v-black)/(1.-black);"
  		" vec2 q=uv-.5; float r2=dot(q,q)*shade;"
  		" v*=1.+r2*(1.+r2);"
-@@ -534,21 +562,27 @@ static bool raw_gl(void) {
+@@ -534,21 +565,27 @@ static bool raw_gl(void) {
  		" vec2 p=uv+(mid-gl_FragCoord.xy)*vec2(dFdx(uv.x)+dFdy(uv.x),dFdx(uv.y)+dFdy(uv.y));"
  		" vec3 c=texture2D(frame,p).rgb; float y=dot(c,vec3(0.3,0.59,0.11));"
  		" gl_FragColor=vec4(vec3(y*(1.0-smoothstep(0.55,0.8,r))),1.0); }";
@@ -461,7 +532,7 @@ index fd8eae7..5ae9467 100644
  	raw.disp = d;
  	raw.d_pitch = glGetUniformLocation(d, "pitch");
  	raw.d_step = glGetUniformLocation(d, "step1");
-@@ -588,11 +622,11 @@ static bool raw_import(unsigned i) {
+@@ -588,11 +625,11 @@ static bool raw_import(unsigned i) {
  			continue;
  		}
  		EGLint at[] = {
@@ -475,7 +546,7 @@ index fd8eae7..5ae9467 100644
  			EGL_NONE,
  		};
  		EGLImageKHR im = create(eglGetCurrentDisplay(), EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, at);
-@@ -634,9 +668,9 @@ static void raw_upload(const uint8_t *base) {
+@@ -634,9 +671,9 @@ static void raw_upload(const uint8_t *base) {
  	glBindTexture(GL_TEXTURE_2D, raw.upload_tex);
  	if (raw.packed) {	/* the bytes as they are, one per texel */
  		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -488,19 +559,169 @@ index fd8eae7..5ae9467 100644
  			glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tw, th, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, base);
  		} else {
  			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tw, th, GL_LUMINANCE, GL_UNSIGNED_BYTE, base);
-@@ -658,8 +692,9 @@ static void raw_upload(const uint8_t *base) {
+@@ -658,8 +695,159 @@ static void raw_upload(const uint8_t *base) {
  	raw.zero_copy = false;
  }
  
 -/* The newest frame through the whole pipeline into the output texture. */
 -static void raw_develop(void) {
++/* While a video is recorded the GPU copies each developed picture, at the video's size, into the
++ * computer's ordinary memory, lent to it (udmabuf), and ffmpeg gets it from there as it is: turning
++ * it upright and making YUV of it is work for the idle processor cores. Before, the GPU drew an
++ * upright YUV frame for the video (14 ms of its 50 a frame) and that was read back out of the
++ * GPU's own memory, which is slow to read (20 ms for 1 MB). The viewfinder cannot be developed
++ * straight into this memory: Mesa 26.3's freedreno crashes when a texture made of it is sampled. */
++static struct {
++	int fd;			/* the memory as a buffer the GPU can take, -1 if there is none */
++	uint8_t *map;
++	size_t size;
++	int w, h, stride;	/* stride in bytes */
++	GLuint tex;
++	EGLImageKHR im;
++	GLsync drawn;
++	bool fresh;		/* a picture not taken yet is in it */
++} plain = { .fd = -1 };
++static bool raw_video;		/* develop into it */
++
++static int raw_plain_stride(int w) {
++	return ((w + 63) & ~63) * 4;	/* rows as long as any Adreno wants them */
++}
++
++static void raw_plain_free(void) {
++	PFNEGLDESTROYIMAGEKHRPROC destroy = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
++	if (plain.drawn) {
++		glDeleteSync(plain.drawn);
++	}
++	if (plain.tex) {
++		glDeleteTextures(1, &plain.tex);
++	}
++	if (plain.im && destroy) {
++		destroy(eglGetCurrentDisplay(), plain.im);
++	}
++	if (plain.map) {
++		munmap(plain.map, plain.size);
++	}
++	if (plain.fd >= 0) {
++		close(plain.fd);
++	}
++	memset(&plain, 0, sizeof(plain));
++	plain.fd = -1;
++}
++
++static bool raw_plain(int w, int h) {
++	static int no_w, no_h;	/* a size that did not work is not tried again */
++	if (plain.fd >= 0 && plain.w == w && plain.h == h) {
++		return true;
++	}
++	if (w == no_w && h == no_h) {
++		return false;
++	}
++	raw_plain_free();
++	no_w = w;
++	no_h = h;
++	const char *v = (const char *)glGetString(GL_VERSION);
++	PFNEGLCREATEIMAGEKHRPROC create = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
++	PFNGLEGLIMAGETARGETTEXTURE2DOESPROC target =
++		(PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
++	if (!v || !strstr(v, "OpenGL ES 3") || !create || !target) {
++		return false;
++	}
++	plain.w = w;
++	plain.h = h;
++	plain.stride = raw_plain_stride(w);
++	plain.size = ((size_t)plain.stride * ((h + 31) & ~31) + 4095) & ~(size_t)4095;
++	int mem = memfd_create("ztcamera-video", MFD_CLOEXEC | MFD_ALLOW_SEALING), dev = -1;
++	uint8_t *map = MAP_FAILED;
++	if (mem >= 0 && ftruncate(mem, (off_t)plain.size) == 0 && fcntl(mem, F_ADD_SEALS, F_SEAL_SHRINK) == 0) {
++		map = mmap(NULL, plain.size, PROT_READ | PROT_WRITE, MAP_SHARED, mem, 0);
++		dev = open("/dev/udmabuf", O_RDWR | O_CLOEXEC);
++	}
++	if (map != MAP_FAILED) {
++		plain.map = map;
++		memset(map, 0, plain.size);
++	}
++	if (plain.map && dev >= 0) {
++		struct udmabuf_create make = { .memfd = (uint32_t)mem, .flags = UDMABUF_FLAGS_CLOEXEC, .size = plain.size };
++		plain.fd = ioctl(dev, UDMABUF_CREATE, &make);
++	}
++	if (dev >= 0) {
++		close(dev);
++	}
++	if (mem >= 0) {
++		close(mem);
++	}
++	bool ok = false;
++	if (plain.fd >= 0) {
++		EGLint at[] = {
++			EGL_WIDTH, w, EGL_HEIGHT, h,
++			EGL_LINUX_DRM_FOURCC_EXT, (EGLint)FOURCC('A', 'B', '2', '4'),	/* red first, as GL_RGBA */
++			EGL_DMA_BUF_PLANE0_FD_EXT, plain.fd,
++			EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
++			EGL_DMA_BUF_PLANE0_PITCH_EXT, plain.stride,
++			EGL_NONE,
++		};
++		plain.im = create(eglGetCurrentDisplay(), EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, at);
++	}
++	if (plain.im != EGL_NO_IMAGE_KHR) {
++		GLint old_fbo = 0, held = 0;
++		GLuint fbo;
++		glGetIntegerv(GL_FRAMEBUFFER_BINDING, &old_fbo);
++		glGetIntegerv(GL_TEXTURE_BINDING_2D, &held);
++		glGenTextures(1, &plain.tex);
++		glBindTexture(GL_TEXTURE_2D, plain.tex);
++		raw_tex_params(GL_LINEAR);
++		target(GL_TEXTURE_2D, plain.im);
++		glGenFramebuffers(1, &fbo);
++		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, plain.tex, 0);
++		ok = glGetError() == GL_NO_ERROR && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
++		glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)old_fbo);
++		glDeleteFramebuffers(1, &fbo);
++		glBindTexture(GL_TEXTURE_2D, (GLuint)held);
++	}
++	fprintf(stderr, "ztcamera: video frames %s\n", ok ? "from ordinary memory" : "read back from the GPU");
++	if (!ok) {
++		raw_plain_free();
++	}
++	return ok;
++}
++
++/* The picture developed last, rows of plain.stride bytes, or NULL when there is no new one.
++ * raw_video_done after it is read, and before the next is developed. */
++static const uint8_t *raw_video_frame(size_t *n) {
++	if (plain.fd < 0 || !plain.fresh) {
++		return NULL;
++	}
++	plain.fresh = false;
++	if (plain.drawn) {	/* drawn a frame ago, so this does not wait as a rule */
++		GLenum got = glClientWaitSync(plain.drawn, 0, 200000000);
++		glDeleteSync(plain.drawn);
++		plain.drawn = NULL;
++		if (got == GL_TIMEOUT_EXPIRED || got == GL_WAIT_FAILED) {
++			glFinish();
++		}
++	} else {
++		glFinish();
++	}
++	/* what the GPU wrote is not what this processor's cache holds: SYNC makes it look again */
++	struct dma_buf_sync look = { .flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ };
++	(void)ioctl(plain.fd, DMA_BUF_IOCTL_SYNC, &look);
++	*n = (size_t)plain.stride * plain.h;
++	return plain.map;
++}
++
++static void raw_video_done(void) {
++	struct dma_buf_sync look = { .flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ };
++	(void)ioctl(plain.fd, DMA_BUF_IOCTL_SYNC, &look);
++}
++
 +/* The newest frame through the whole pipeline into the output texture: at half size for the
 + * viewfinder, whole for a photo. */
 +static void raw_develop(bool view) {
  	unsigned i = raw.info.index;
  	const uint8_t *base = raw_base(i);
  	glActiveTexture(GL_TEXTURE0);
-@@ -668,7 +703,7 @@ static void raw_develop(void) {
+@@ -668,7 +856,7 @@ static void raw_develop(void) {
  	} else {
  		raw_upload(base);
  	}
@@ -509,7 +730,7 @@ index fd8eae7..5ae9467 100644
  	GLint old_fbo = 0, vp[4];
  	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &old_fbo);
  	glGetIntegerv(GL_VIEWPORT, vp);
-@@ -698,21 +733,23 @@ static void raw_develop(void) {
+@@ -698,26 +886,45 @@ static void raw_develop(void) {
  	glBindFramebuffer(GL_FRAMEBUFFER, raw.fbo);
  	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, raw.out_tex, 0);
  	glViewport(0, 0, w, h);
@@ -543,18 +764,63 @@ index fd8eae7..5ae9467 100644
  	static const float q[16] = { -1, -1, 0, 0, 1, -1, 1, 0, -1, 1, 0, 1, 1, 1, 1, 1 };
  	glBindBuffer(GL_ARRAY_BUFFER, 0);
  	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), q);
-@@ -742,8 +779,8 @@ static void raw_draw(void) {
+ 	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), q + 2);
+ 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++	if (view && raw_video && plain.fd >= 0) {
++		/* the video's copy, at the video's size */
++		static GLuint to;
++		if (!to) {
++			glGenFramebuffers(1, &to);
++		}
++		glBindFramebuffer(GL_READ_FRAMEBUFFER, raw.fbo);
++		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, to);
++		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, plain.tex, 0);
++		glBlitFramebuffer(0, 0, w, h, 0, 0, plain.w, plain.h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
++		if (plain.drawn) {
++			glDeleteSync(plain.drawn);
++		}
++		plain.drawn = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++		glFlush();
++		plain.fresh = true;
++	}
+ 	glBindFramebuffer(GL_FRAMEBUFFER, old_fbo);
+ 	glViewport(vp[0], vp[1], vp[2], vp[3]);
+ 	if (blend) {
+@@ -736,16 +943,29 @@ static void raw_develop(void) {
+  * The core's own program and buffers come back afterwards; every core draw sets
+  * its texture and vertices again.
+  */
++static GLuint yuv_fbo;		/* the video's frame, and whether there is one to read */
++static bool yuv_waiting;
++
++static void raw_ready(void) {
++	if (!raw.seq || !raw_gl()) {
++		return;
++	}
++	if (raw.drawn != raw.seq || raw.out_w != (int)raw.info.w / 2) {
++		GLint old = 0;
++		glGetIntegerv(GL_CURRENT_PROGRAM, &old);
++		raw_develop(true);
++		raw.drawn = raw.seq;
++		glUseProgram(old);
++	}
++}
++
+ static void raw_draw(void) {
+ 	if (!raw.seq || !raw_gl()) {
+ 		return;
  	}
++	raw_ready();
  	GLint old = 0;
  	glGetIntegerv(GL_CURRENT_PROGRAM, &old);
 -	if (raw.drawn != raw.seq || raw.out_w != (int)raw.info.w) {
 -		raw_develop();
-+	if (raw.drawn != raw.seq || raw.out_w != (int)raw.info.w / 2) {
-+		raw_develop(true);
- 		raw.drawn = raw.seq;
- 	}
+-		raw.drawn = raw.seq;
+-	}
  	glUseProgram(raw.disp);
-@@ -761,7 +798,7 @@ static void raw_draw(void) {
+ 	glActiveTexture(GL_TEXTURE0);
+ 	glBindTexture(GL_TEXTURE_2D, raw.out_tex);
+@@ -761,7 +981,7 @@ static void raw_draw(void) {
  		 1, -1, bottom, v0,
  	};
  	glUniform1f(raw.d_pitch, zmc.style == ZMC_STYLE_DOTMATRIX ? (float)(zmg_dot_pitch * zmc.scale) : 0.0f);
@@ -563,32 +829,58 @@ index fd8eae7..5ae9467 100644
  	glBindBuffer(GL_ARRAY_BUFFER, 0);
  	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), q);
  	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), q + 2);
-@@ -769,6 +806,76 @@ static void raw_draw(void) {
+@@ -769,25 +989,161 @@ static void raw_draw(void) {
  	glUseProgram(old);
  }
  
-+/* The developed frame upright at w x h (multiples of 8), as planar YUV 4:2:0, BT.709: the GPU
-+ * packs four bytes to a pixel, as reading its memory back is what takes the time. */
-+static bool raw_read_yuv(int w, int h, uint8_t *yuv) {
-+	static GLuint tex, fbo, prog;
++/* The developed frame upright at w x h (multiples of 8), as planar YUV 4:2:0: the GPU packs four
++ * bytes to a pixel, as reading its memory back is what takes the time. BT.709 in the video range
++ * for a video, and for a photo what a JPEG holds: BT.601 over the whole range. */
++/* The video's frame in two steps, so nothing waits for the GPU: drawn once the
++ * picture is developed, and read at the start of the next one. */
++
++static bool raw_take_yuv(int w, int h, uint8_t *yuv) {
++	GLint old_fbo = 0;
++	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &old_fbo);
++	glBindFramebuffer(GL_FRAMEBUFFER, yuv_fbo);
++	glPixelStorei(GL_PACK_ALIGNMENT, 4);
++	glReadPixels(0, 0, w / 4, h * 3 / 2, GL_RGBA, GL_UNSIGNED_BYTE, yuv);
++	glBindFramebuffer(GL_FRAMEBUFFER, old_fbo);
++	yuv_waiting = false;
++	return glGetError() == GL_NO_ERROR;
++}
++
++static bool raw_draw_yuv(int w, int h, bool jpeg) {
++	static GLuint tex, prog, chroma;
 +	static int tw, th;
 +	static const char vs[] =
 +		"attribute vec2 position; attribute vec2 texcoord; varying vec2 uv;"
 +		"void main(){ uv=texcoord; gl_Position=vec4(position,0.0,1.0); }";
 +	static const char fs[] =
 +		"precision highp float; uniform sampler2D frame; uniform vec2 size; uniform float front;"
++		"uniform vec3 ky; uniform vec3 ku; uniform vec3 kv; uniform float y0;"
 +		/* the upright picture lies on its side in the frame, as in raw_draw */
 +		"vec3 rgb(vec2 at){ vec2 q=at/size; return texture2D(frame,vec2(mix(q.y,1.-q.y,front),1.-q.x)).rgb; }"
 +		"float byte(float b,float row){"
-+		" if(row<size.y) return dot(rgb(vec2(b+.5,row+.5)),vec3(.1826,.6142,.0620))+.0627;"
++		"\n#ifndef CHROMA\n"
++		" return dot(rgb(vec2(b+.5,row+.5)),ky)+y0; }"
++		"\n#else\n"
 +		" float r=row-size.y, v=step(size.y*.25,r); r-=v*size.y*.25;"	/* two half rows to a row */
 +		" float second=step(size.x*.5,b);"
 +		" vec2 at=vec2(b-second*size.x*.5,2.*r+second)*2.+1.;"
-+		" return dot(rgb(at),mix(vec3(-.1006,-.3386,.4392),vec3(.4392,-.3989,-.0403),v))+.5020; }"
++		" return dot(rgb(at),mix(ku,kv,v))+.5020; }"
++		"\n#endif\n"
 +		"void main(){ vec2 p=floor(gl_FragCoord.xy); float b=p.x*4.;"
 +		" gl_FragColor=vec4(byte(b,p.y),byte(b+1.,p.y),byte(b+2.,p.y),byte(b+3.,p.y)); }";
 +	if (!raw.drawn || !raw_gl() || (!prog && !(prog = raw_program(vs, fs)))) {
 +		return false;
++	}
++	if (!chroma) {	/* apart from brightness: one shader for both took 18 ms */
++		static char second[sizeof(fs) + 20];
++		snprintf(second, sizeof(second), "#define CHROMA\n%s", fs);
++		if (!(chroma = raw_program(vs, second))) {
++			return false;
++		}
 +	}
 +	GLint old = 0, old_fbo = 0, vp[4];
 +	glGetIntegerv(GL_CURRENT_PROGRAM, &old);
@@ -600,7 +892,7 @@ index fd8eae7..5ae9467 100644
 +	glActiveTexture(GL_TEXTURE0);
 +	if (!tex) {
 +		glGenTextures(1, &tex);
-+		glGenFramebuffers(1, &fbo);
++		glGenFramebuffers(1, &yuv_fbo);
 +	}
 +	int pw = w / 4, ph = h * 3 / 2;
 +	if (tw != pw || th != ph) {
@@ -610,21 +902,35 @@ index fd8eae7..5ae9467 100644
 +		tw = pw;
 +		th = ph;
 +	}
-+	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++	glBindFramebuffer(GL_FRAMEBUFFER, yuv_fbo);
 +	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
-+	glViewport(0, 0, pw, ph);
-+	glUseProgram(prog);
++	glClear(GL_COLOR_BUFFER_BIT);	/* as in raw_develop */
 +	glBindTexture(GL_TEXTURE_2D, raw.out_tex);
-+	glUniform2f(glGetUniformLocation(prog, "size"), (float)w, (float)h);
-+	glUniform1f(glGetUniformLocation(prog, "front"), raw.cam == RAW_FRONT);
 +	static const float q[16] = { -1, -1, 0, 0, 1, -1, 1, 0, -1, 1, 0, 1, 1, 1, 1, 1 };
 +	glBindBuffer(GL_ARRAY_BUFFER, 0);
 +	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), q);
 +	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), q + 2);
-+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-+	bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-+	glPixelStorei(GL_PACK_ALIGNMENT, 4);
-+	glReadPixels(0, 0, pw, ph, GL_RGBA, GL_UNSIGNED_BYTE, yuv);
++	for (int uv = 0; uv < 2; uv++) {
++		GLuint pr = uv ? chroma : prog;
++		glViewport(0, uv ? h : 0, pw, uv ? h / 2 : h);
++		glUseProgram(pr);
++		glUniform2f(glGetUniformLocation(pr, "size"), (float)w, (float)h);
++		glUniform1f(glGetUniformLocation(pr, "front"), raw.cam == RAW_FRONT);
++		if (jpeg) {
++			glUniform3f(glGetUniformLocation(pr, "ky"), .299f, .587f, .114f);
++			glUniform3f(glGetUniformLocation(pr, "ku"), -.1687f, -.3313f, .5f);
++			glUniform3f(glGetUniformLocation(pr, "kv"), .5f, -.4187f, -.0813f);
++			glUniform1f(glGetUniformLocation(pr, "y0"), 0);
++		} else {
++			glUniform3f(glGetUniformLocation(pr, "ky"), .1826f, .6142f, .0620f);
++			glUniform3f(glGetUniformLocation(pr, "ku"), -.1006f, -.3386f, .4392f);
++			glUniform3f(glGetUniformLocation(pr, "kv"), .4392f, -.3989f, -.0403f);
++			glUniform1f(glGetUniformLocation(pr, "y0"), .0627f);
++		}
++		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++	}
++	yuv_waiting = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
++	glFlush();
 +	glBindFramebuffer(GL_FRAMEBUFFER, old_fbo);
 +	glViewport(vp[0], vp[1], vp[2], vp[3]);
 +	glUseProgram(old);
@@ -634,23 +940,125 @@ index fd8eae7..5ae9467 100644
 +	if (scissor) {
 +		glEnable(GL_SCISSOR_TEST);
 +	}
-+	return ok;
++	return yuv_waiting;
 +}
 +
  /*
   * A photo: the sensor at full size for a moment, developed by the same shaders,
   * upright, the front mirrored as in the viewfinder. Falls back to the preview's size if the full mode gives no frame. Returns a new
-@@ -819,7 +926,7 @@ static cairo_surface_t *raw_capture(void) {
+- * surface or NULL.
++ * surface or NULL. With yuv, a size in multiples of 8 comes as planar YUV 4:2:0 for a JPEG
++ * instead (*yuv, to be freed, *yw x *yh, and NULL returned): the GPU turns it upright and
++ * a third of the bytes are read back. The sensor stays at full size until raw_capture_end,
++ * so that saving can start first.
+  */
+-static cairo_surface_t *raw_capture(void) {
++static struct {
++	bool full;
++	int c, g, focus;
++} raw_shot;
++
++static void raw_capture_end(void) {
++	if (!raw_shot.full) {
++		return;
++	}
++	raw_shot.full = false;
++	raw_say(raw.cam == RAW_FRONT ? "front" : "rear");	/* back to the viewfinder */
++	raw_images_free();
++	raw.seq = 0;
++	if (raw_read_info()) {
++		raw_set_exposure(raw_shot.c, raw_shot.g);
++		raw_set_focus(raw_shot.focus);
++		raw.coarse = raw_shot.c;
++		raw.again = raw_shot.g;
++	}
++}
++
++static cairo_surface_t *raw_capture(uint8_t **yuv, int *yw, int *yh) {
+ 	if (!raw_gl() || raw.fd < 0) {
+ 		return NULL;
+ 	}
++	double t0 = raw_now();
+ 	bool front = raw.cam == RAW_FRONT;
+ 	int c = raw.coarse, g = raw.again, focus = raw.af_best;
+ 	bool full = raw_say(front ? "frontfull" : "rearfull");
+ 	raw_images_free();
+ 	if (full) {
+-		/* the same time in lines: preview's line length over the full mode's */
++		/* the same time in lines: a line of the viewfinder's mode in lines of the full mode's */
+ 		double k = raw.backend == RAW_CAMSS ? cs.k : front ? (double)0x2970 / 0x13D0 : (double)0x0528 / 0x0A50;
+ 		int cf = (int)(c * k);
+ 		(void)raw_read_info();
+ 		raw_set_exposure(cf < 2 ? 2 : cf, g);
++		fprintf(stderr, "ztcamera: exposure %d lines in the viewfinder, %d of %d for the photo\n", c, cf, raw.coarse_max);
+ 		raw_set_focus(focus);
+ 		double until = raw_now() + 4;
+ 		uint32_t first = raw.info.seq;
+@@ -819,9 +1175,29 @@ static cairo_surface_t *raw_capture(void) {
  		raw_set_exposure(c, g);
  		raw_set_focus(focus);
  	}
 -	raw_develop();
+-	raw.drawn = 0;
++	double t1 = raw_now();
 +	raw_develop(false);
- 	raw.drawn = 0;
  	int w = raw.info.w, h = raw.info.h;
++	raw_shot.full = full;
++	raw_shot.c = c;
++	raw_shot.g = g;
++	raw_shot.focus = focus;
++	if (yuv && w % 8 == 0 && h % 8 == 0) {
++		uint8_t *planes = malloc((size_t)w * h * 3 / 2);
++		raw.drawn = 1;	/* the full-size picture is there to be drawn from */
++		bool ok = planes && raw_draw_yuv(h, w, true) && raw_take_yuv(h, w, planes);
++		raw.drawn = 0;
++		if (ok) {
++			fprintf(stderr, "ztcamera: photo %dx%d: sensor %.0f ms, develop and read %.0f ms\n",
++				h, w, (t1 - t0) * 1000, (raw_now() - t1) * 1000);
++			*yuv = planes;
++			*yw = h;
++			*yh = w;
++			return NULL;
++		}
++		free(planes);
++	}
++	raw.drawn = 0;
  	uint8_t *px = malloc((size_t)w * h * 4);
+ 	cairo_surface_t *sf = px ? cairo_image_surface_create(CAIRO_FORMAT_ARGB32, h, w) : NULL;
+ 	if (px && cairo_surface_status(sf) == CAIRO_STATUS_SUCCESS) {
+@@ -835,10 +1211,11 @@ static cairo_surface_t *raw_capture(void) {
+ 		int st = cairo_image_surface_get_stride(sf);
+ 		cairo_surface_flush(sf);
+ 		/* the same mapping as raw_draw: screen row y is the frame's u, screen column x its v */
+-		for (int y = 0; y < w; y++) {
++		for (int y0 = 0; y0 < w; y0 += 16) for (int x0 = 0; x0 < h; x0 += 16)	/* in blocks, for the cache */
++		for (int y = y0; y < y0 + 16 && y < w; y++) {
+ 			uint32_t *row = (uint32_t *)(d + (size_t)y * st);
+ 			int u = front ? w - 1 - y : y;
+-			for (int x = 0; x < h; x++) {
++			for (int x = x0; x < x0 + 16 && x < h; x++) {
+ 				const uint8_t *s = px + ((size_t)(h - 1 - x) * w + u) * 4;
+ 				row[x] = 0xff000000u | (uint32_t)s[0] << 16 | (uint32_t)s[1] << 8 | s[2];
+ 			}
+@@ -849,16 +1226,5 @@ static cairo_surface_t *raw_capture(void) {
+ 		sf = NULL;
+ 	}
+ 	free(px);
+-	if (full) {	/* back to the viewfinder */
+-		raw_say(front ? "front" : "rear");
+-		raw_images_free();
+-		raw.seq = 0;
+-		if (raw_read_info()) {
+-			raw_set_exposure(c, g);
+-			raw_set_focus(focus);
+-			raw.coarse = c;
+-			raw.again = g;
+-		}
+-	}
+ 	return sf;
+ }
 diff --git a/ztmetro/camera/ztcamera.c b/ztmetro/camera/ztcamera.c
-index 74cca27..3213c92 100644
+index 74cca27..d65c605 100644
 --- a/ztmetro/camera/ztcamera.c
 +++ b/ztmetro/camera/ztcamera.c
 @@ -14,8 +14,8 @@
@@ -680,7 +1088,12 @@ index 74cca27..3213c92 100644
  
  #include "zrnmetrocore.h"
  #include "zrnmetrogpu.h"
-@@ -54,6 +56,7 @@
+@@ -50,10 +52,12 @@
+ #define DIAL_SIZE	360	/* points: the dial's square */
+ #define DIAL_SCALE	2
+ #define DIAL_R		105	/* the arc's radius, inside it */
++#define POLL_MS		8	/* how often a real camera is asked for its next frame */
+ #define FPS_MS		33	/* the scene is made at up to 30 fps */
  #define REC_FPS		15	/* what "video" writes, of the frames it is given */
  #define REC_MAX_BYTES	(48u << 20)	/* raw video stops itself at this size */
  #define N_CONTROLS	5
@@ -688,7 +1101,7 @@ index 74cca27..3213c92 100644
  #define ROLL_DIR	"ztCamera"	/* ~/Pictures/ztCamera, where captures go */
  
  enum source_kind { SRC_SCENE, SRC_REPLAY, SRC_V4L2, SRC_RAW };
-@@ -98,6 +101,9 @@ static struct {
+@@ -98,6 +102,9 @@ static struct {
  static struct {
  	enum mode mode;
  	bool front, grid, recording, reviewing, about, menu;
@@ -698,17 +1111,18 @@ index 74cca27..3213c92 100644
  	int timer_setting;	/* the self-timer: 0 off, or 3 / 10 seconds */
  	int timer_left;		/* counting down, -1 when not */
  	int ctl[N_CONTROLS];
-@@ -112,6 +118,9 @@ static struct {
+@@ -112,6 +119,10 @@ static struct {
  	uint32_t rec_start, rec_last_write;
  	size_t rec_bytes;
  	int rec_fd;
 +	FILE *rec_pipe;		/* a real camera's video: ffmpeg, making an MP4 */
++	bool rec_rgb;		/* it gets the viewfinder's picture as it is, and turns it itself */
 +	int rec_w, rec_h;
 +	uint32_t rec_seq;
  	char rec_path[384];
  	uint32_t frames, fps_clock;
  	int fps;
-@@ -145,7 +154,7 @@ static double dial_cy(void) { return zmc.height / 2; }
+@@ -145,7 +156,7 @@ static double dial_cy(void) { return zmc.height / 2; }
  static double thumb_y(void) { return zmc.height - 92; }
  #define THUMB_W	88
  #define THUMB_H	66
@@ -717,7 +1131,7 @@ index 74cca27..3213c92 100644
  
  static void chrome_redraw_mark(void) { chrome_stale = true; }
  
-@@ -185,6 +194,111 @@ static void white_make(void) {
+@@ -185,6 +196,114 @@ static void white_make(void) {
  
  /* ---- the camera roll ------------------------------------------------------ */
  
@@ -728,17 +1142,20 @@ index 74cca27..3213c92 100644
 +	return n > m && strcmp(s + n - m, end) == 0;
 +}
 +
-+static cairo_status_t jpeg_write(cairo_surface_t *s, const char *path) {
-+	cairo_surface_flush(s);
++/* from a surface, or from planar YUV 4:2:0 of w x h as the GPU made it (s is NULL then) */
++static cairo_status_t jpeg_write(cairo_surface_t *s, const uint8_t *yuv, int w, int h, const char *path) {
 +	unsigned char *buf = NULL;
 +	size_t size = 0;
 +	bool ok = false;
 +	tjhandle tj = tj3Init(TJINIT_COMPRESS);
++	if (s) {
++		cairo_surface_flush(s);
++	}
 +	if (tj && tj3Set(tj, TJPARAM_QUALITY, JPEG_QUALITY) == 0 &&
 +			tj3Set(tj, TJPARAM_SUBSAMP, TJSAMP_420) == 0 &&
-+			tj3Compress8(tj, cairo_image_surface_get_data(s), cairo_image_surface_get_width(s),
++			(s ? tj3Compress8(tj, cairo_image_surface_get_data(s), cairo_image_surface_get_width(s),
 +				cairo_image_surface_get_stride(s), cairo_image_surface_get_height(s),
-+				TJPF_BGRX, &buf, &size) == 0) {
++				TJPF_BGRX, &buf, &size) : tj3CompressFromYUV8(tj, yuv, w, 1, h, &buf, &size)) == 0) {
 +		FILE *f = fopen(path, "wb");
 +		if (f) {
 +			ok = fwrite(buf, 1, size, f) == size;
@@ -829,7 +1246,7 @@ index 74cca27..3213c92 100644
  static void roll_scan(void) {
  	roll_count = 0;
  	last_path[0] = 0;
-@@ -195,8 +309,7 @@ static void roll_scan(void) {
+@@ -195,8 +314,7 @@ static void roll_scan(void) {
  	time_t newest = 0;
  	struct dirent *e;
  	while ((e = readdir(d))) {
@@ -839,7 +1256,7 @@ index 74cca27..3213c92 100644
  			continue;
  		}
  		roll_count++;
-@@ -231,11 +344,11 @@ static void thumb_load(void) {
+@@ -231,11 +349,11 @@ static void thumb_load(void) {
  	if (!last_path[0]) {
  		return;
  	}
@@ -854,17 +1271,88 @@ index 74cca27..3213c92 100644
  	chrome_redraw_mark();
  }
  
-@@ -683,7 +796,8 @@ static struct {
+@@ -677,30 +795,77 @@ static void yuyv_frame(const uint8_t *in) {
+ static struct {
+ 	cairo_surface_t *shot;
+ 	char path[320];
++	uint8_t *yuv;	/* or the photo as planar YUV 4:2:0 of w x h; shot is made from it for the thumbnail */
++	int w, h;
+ 	cairo_status_t status;
+ 	bool busy, done;
+ } save;
  
++static int byte_of(int v) {
++	return v < 0 ? 0 : v > 255 ? 255 : v;
++}
++
++/* every eighth pixel of the planes, which is plenty for the thumbnail */
++static cairo_surface_t *small_of_yuv(const uint8_t *yuv, int w, int h) {
++	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w / 8, h / 8);
++	if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) {
++		return s;
++	}
++	const uint8_t *us = yuv + (size_t)w * h, *vs = us + (size_t)(w / 2) * (h / 2);
++	uint8_t *d = cairo_image_surface_get_data(s);
++	int st = cairo_image_surface_get_stride(s);
++	for (int y = 0; y < h / 8; y++) {
++		uint32_t *row = (uint32_t *)(d + (size_t)y * st);
++		for (int x = 0; x < w / 8; x++) {
++			int l = yuv[(size_t)y * 8 * w + x * 8];
++			int u = us[(size_t)y * 4 * (w / 2) + x * 4] - 128, v = vs[(size_t)y * 4 * (w / 2) + x * 4] - 128;
++			row[x] = 0xff000000u | (uint32_t)byte_of(l + v * 1402 / 1000) << 16 |
++				(uint32_t)byte_of(l - u * 344 / 1000 - v * 714 / 1000) << 8 | (uint32_t)byte_of(l + u * 1772 / 1000);
++		}
++	}
++	cairo_surface_mark_dirty(s);
++	return s;
++}
++
  static void *save_thread(void *unused) {
  	(void)unused;
 -	save.status = cairo_surface_write_to_png(save.shot, save.path);
-+	save.status = ends_with(save.path, ".jpg") ? jpeg_write(save.shot, save.path) :
-+		cairo_surface_write_to_png(save.shot, save.path);
++	if (save.yuv) {
++		struct timespec a, b;
++		clock_gettime(CLOCK_MONOTONIC, &a);
++		save.status = jpeg_write(NULL, save.yuv, save.w, save.h, save.path);
++		clock_gettime(CLOCK_MONOTONIC, &b);
++		fprintf(stderr, "ztcamera: JPEG written in %.0f ms\n", (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6);
++		save.shot = small_of_yuv(save.yuv, save.w, save.h);
++		free(save.yuv);
++		save.yuv = NULL;
++	} else {
++		save.status = ends_with(save.path, ".jpg") ? jpeg_write(save.shot, NULL, 0, 0, save.path) :
++			cairo_surface_write_to_png(save.shot, save.path);
++	}
  	__atomic_store_n(&save.done, true, __ATOMIC_RELEASE);
  	return NULL;
  }
-@@ -713,9 +827,9 @@ static void capture_photo(void) {
+ 
+ static void capture_photo(void) {
+ 	cairo_surface_t *shot = NULL;
++	uint8_t *yuv = NULL;
++	int yw = 0, yh = 0;
+ 	if (cairo_surface_status(src.frame) != CAIRO_STATUS_SUCCESS) {
+ 		return;
+ 	}
++	if (save.busy) {	/* before the sensor changes its mode for nothing */
++		note("still saving the last photo");
++		return;
++	}
+ 	if (src.kind == SRC_RAW) {
+ 		if (!raw.seq) {
+ 			note("no frame yet");
+ 			return;
+ 		}
+ 		note("taking a photo");
+-		shot = raw_capture();
+-		if (!shot) {
++		shot = raw_capture(ui.png ? NULL : &yuv, &yw, &yh);
++		if (!shot && !yuv) {
++			raw_capture_end();
+ 			note("could not take a photo");
+ 			return;
+ 		}
+@@ -713,23 +878,25 @@ static void capture_photo(void) {
  	char path[320];
  	unsigned n = 0;
  	do {
@@ -876,7 +1364,38 @@ index 74cca27..3213c92 100644
  		n++;
  	} while (access(path, F_OK) == 0 && n < 10000);
  	if (access(path, F_OK) == 0) {
-@@ -766,15 +880,33 @@ static void save_finish(void) {
+ 		note("too many captures this second");
+ 		cairo_surface_destroy(shot);
++		free(yuv);
++		if (src.kind == SRC_RAW) {
++			raw_capture_end();
++		}
+ 		return;
+ 	}
+ 	/* a full-size PNG takes seconds: on a thread, so the viewfinder keeps going */
+-	if (save.busy) {
+-		note("still saving the last photo");
+-		cairo_surface_destroy(shot);
+-		return;
+-	}
+ 	save.shot = shot;
++	save.yuv = yuv;
++	save.w = yw;
++	save.h = yh;
+ 	snprintf(save.path, sizeof(save.path), "%s", path);
+ 	save.status = CAIRO_STATUS_SUCCESS;
+ 	save.done = false;
+@@ -740,6 +907,9 @@ static void capture_photo(void) {
+ 	} else {
+ 		pthread_detach(t);
+ 	}
++	if (src.kind == SRC_RAW) {
++		raw_capture_end();	/* the viewfinder again, while the photo is being saved */
++	}
+ 	ui.flash_at = zmc_now_ms();
+ 	zmc_haptic("click");
+ 	note("saving");
+@@ -766,15 +936,57 @@ static void save_finish(void) {
  	note("saved %s", strrchr(save.path, '/') + 1);
  }
  
@@ -886,15 +1405,39 @@ index 74cca27..3213c92 100644
 +	ui.rec_h = 960;
 +	ui.rec_w = ui.rec_h * (int)raw.info.h / (int)raw.info.w;
 +	ui.rec_w = (ui.rec_w + 4) & ~7;
-+	ui.rec_seq = raw.drawn;
-+	snprintf(cmd, sizeof(cmd), "exec ffmpeg -loglevel error -nostats"
-+		" -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt yuv420p -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -s %dx%d -i -"
-+		" -use_wallclock_as_timestamps 1 -f pulse -i default"
-+		" -map 0:v -map 1:a -fps_mode vfr -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p"
-+		" -c:a aac -b:a 96k -af aresample=async=1 -shortest -movflags +faststart '%s'",
-+		ui.rec_w, ui.rec_h, ui.rec_path);
++	ui.rec_seq = raw.seq;
++	yuv_waiting = false;	/* not a frame of the last video */
++	int pw = ui.rec_h, ph = ui.rec_w;	/* on its side, as the sensor has it */
++	ui.rec_rgb = raw_plain(pw, ph);
++	raw_video = ui.rec_rgb;
++	plain.fresh = false;	/* not a frame of the last video */
++	if (ui.rec_rgb) {
++		/* the picture lies on its side, the front camera's the other way round, and each
++		 * row has the GPU's padding at its end */
++		snprintf(cmd, sizeof(cmd), "exec ffmpeg -loglevel error -nostats"
++			" -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt rgba -s %dx%d -i -"
++			" -use_wallclock_as_timestamps 1 -f pulse -i default"
++			" -map 0:v -map 1:a -fps_mode vfr"
++			" -vf crop=%d:%d:0:0,transpose=%d,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
++			" -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709"
++			" -c:v libx264 -preset ultrafast -crf 23"
++			" -c:a aac -b:a 96k -af aresample=async=1 -shortest -movflags +faststart '%s'",
++			raw_plain_stride(pw) / 4, ph, pw, ph, raw.cam == RAW_FRONT ? 3 : 1, ui.rec_path);
++	} else {
++		snprintf(cmd, sizeof(cmd), "exec ffmpeg -loglevel error -nostats"
++			" -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt yuv420p -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -s %dx%d -i -"
++			" -use_wallclock_as_timestamps 1 -f pulse -i default"
++			" -map 0:v -map 1:a -fps_mode vfr -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p"
++			" -c:a aac -b:a 96k -af aresample=async=1 -shortest -movflags +faststart '%s'",
++			ui.rec_w, ui.rec_h, ui.rec_path);
++	}
 +	signal(SIGPIPE, SIG_IGN);	/* an ffmpeg that stops is a note, not our end */
 +	ui.rec_pipe = popen(cmd, "we");
++	if (ui.rec_pipe) {
++		/* room for a whole frame, so drawing does not wait for ffmpeg to read it */
++		(void)fcntl(fileno(ui.rec_pipe), F_SETPIPE_SZ, 1 << 20);
++	}
++	raw_video = raw_video && ui.rec_pipe;
 +	return ui.rec_pipe != NULL;
 +}
 +
@@ -914,7 +1457,13 @@ index 74cca27..3213c92 100644
  		note("cannot record: %s", strerror(errno));
  		return;
  	}
-@@ -794,15 +926,43 @@ static void record_stop(const char *why) {
+@@ -790,19 +1002,69 @@ static void record_stop(const char *why) {
+ 		return;
+ 	}
+ 	ui.recording = false;
++	raw_video = false;
++	yuv_waiting = false;
+ 	if (ui.rec_fd >= 0) {
  		close(ui.rec_fd);
  		ui.rec_fd = -1;
  	}
@@ -931,21 +1480,41 @@ index 74cca27..3213c92 100644
  	chrome_redraw_mark();
  }
  
-+/* called while drawing, so there is a GL context: the frame just developed goes to ffmpeg */
++/* called while drawing, so there is a GL context: the last frame goes to ffmpeg
++ * and the new one is developed and got ready for the next time */
 +static void record_raw(void) {
 +	static uint8_t *px;
 +	static size_t room;
-+	if (!ui.rec_pipe || ui.rec_seq == raw.drawn) {
++	if (!ui.rec_pipe || ui.rec_seq == raw.seq) {
 +		return;
 +	}
-+	ui.rec_seq = raw.drawn;
++	ui.rec_seq = raw.seq;
++	if (ui.rec_rgb) {
++		size_t size = 0;
++		const uint8_t *pic = raw_video_frame(&size);
++		bool fine = true;
++		if (pic) {
++			fine = fwrite(pic, 1, size, ui.rec_pipe) == size;
++			raw_video_done();
++		}
++		raw_ready();	/* the new picture, and its copy into the same memory */
++		if (!fine) {
++			record_stop("recording failed");
++		}
++		return;
++	}
 +	size_t n = (size_t)ui.rec_w * ui.rec_h * 3 / 2;
 +	if (room < n) {
 +		free(px);
 +		px = malloc(n);
 +		room = px ? n : 0;
 +	}
-+	if (!px || !raw_read_yuv(ui.rec_w, ui.rec_h, px) || fwrite(px, 1, n, ui.rec_pipe) != n) {
++	bool ok = px != NULL;
++	if (ok && yuv_waiting) {
++		ok = raw_take_yuv(ui.rec_w, ui.rec_h, px) && fwrite(px, 1, n, ui.rec_pipe) == n;
++	}
++	raw_ready();
++	if (!ok || !raw_draw_yuv(ui.rec_w, ui.rec_h, false)) {
 +		record_stop("recording failed");
 +	}
 +}
@@ -959,7 +1528,7 @@ index 74cca27..3213c92 100644
  	uint32_t now = zmc_now_ms();
  	if (now - ui.fps_clock >= 1000) {
  		ui.fps = (int)(ui.frames * 1000 / (now - ui.fps_clock));
-@@ -810,7 +970,7 @@ static void frame_arrived(void) {
+@@ -810,7 +1072,7 @@ static void frame_arrived(void) {
  		ui.fps_clock = now;
  		chrome_redraw_mark();
  	}
@@ -968,7 +1537,7 @@ index 74cca27..3213c92 100644
  		const uint8_t *data = cairo_image_surface_get_data(src.frame);
  		size_t left = (size_t)cairo_image_surface_get_stride(src.frame) * src.h;
  		while (left) {
-@@ -1238,9 +1398,11 @@ static void chrome_draw(cairo_t *cr) {
+@@ -1238,9 +1500,11 @@ static void chrome_draw(cairo_t *cr) {
  		} else if (src.kind == SRC_SCENE && device_path) {
  			src_label = "camera";
  		}
@@ -983,7 +1552,7 @@ index 74cca27..3213c92 100644
  		for (int i = 0; i < MENU_ITEMS; i++) {
  			labels[i] = buf[i];
  		}
-@@ -1270,8 +1432,8 @@ static void chrome_draw(cairo_t *cr) {
+@@ -1270,8 +1534,8 @@ static void chrome_draw(cairo_t *cr) {
  			"the dials drive the test scene; a real camera,",
  			"when one arrives, is driven through V4L2.",
  			"",
@@ -994,18 +1563,20 @@ index 74cca27..3213c92 100644
  		};
  		for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
  			zmc_text_centred(cr, lines[i], FONT_REGULAR, 12, zmc.width / 2, y);
-@@ -1395,7 +1557,10 @@ static void overlay(int page) {
+@@ -1395,7 +1659,12 @@ static void overlay(int page) {
  	}
  	/* the viewfinder: the frame's middle, filling the screen */
  	if (src.kind == SRC_RAW) {
 +		uint32_t shown = raw.drawn;
++		/* the video's frame before the screen's: leaving the screen half drawn
++		 * makes a tiled GPU store all of it and load it again */
++		record_raw();
  		raw_draw();
 +		ui.frames += raw.drawn != shown;
-+		record_raw();
  	} else if (src.frame) {
  		int fw = cairo_image_surface_get_width(src.frame), fh = cairo_image_surface_get_height(src.frame);
  		double k = fmax((double)zmc.width / fw, (double)zmc.height / fh);
-@@ -1538,8 +1703,13 @@ static void aperture_toggle(void) {
+@@ -1538,8 +1807,13 @@ static void aperture_toggle(void) {
  static void facing_toggle(void) {
  	static bool ir_parked;	/* IR has no picture yet: the test scene shows, the next tap is rear */
  	if (src.kind == SRC_RAW || ir_parked) {
@@ -1021,7 +1592,7 @@ index 74cca27..3213c92 100644
  		ui.front = raw.cam == RAW_FRONT;
  		ir_parked = raw.cam == RAW_IR;
  		source_start(SRC_RAW);
-@@ -1571,6 +1741,62 @@ static void dial_close(void) {
+@@ -1571,6 +1845,62 @@ static void dial_close(void) {
  	zmc_haptic("tap");
  }
  
@@ -1084,7 +1655,7 @@ index 74cca27..3213c92 100644
  static void capture_or_start(void) {
  	if (ui.mode == MODE_VIDEO) {
  		if (ui.recording) {
-@@ -1585,24 +1811,19 @@ static void capture_or_start(void) {
+@@ -1585,24 +1915,19 @@ static void capture_or_start(void) {
  		chrome_redraw_mark();
  		return;
  	}
@@ -1112,7 +1683,7 @@ index 74cca27..3213c92 100644
  	}
  	if (review_shot) {
  		ui.reviewing = true;
-@@ -1760,9 +1981,11 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+@@ -1760,9 +2085,11 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
  			case 1: ui.grid = !ui.grid; break;
  			case 2: ui.timer_setting = ui.timer_setting == 0 ? 3 : ui.timer_setting == 3 ? 10 : 0;
  				break;
@@ -1127,9 +1698,23 @@ index 74cca27..3213c92 100644
  			}
  			ui.menu = false;
  			zmc_haptic("tap");
-@@ -1794,6 +2017,25 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+@@ -1793,9 +2120,54 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+ 
  static void v4l2_ready(int fd, void *data);
  
++/* A new frame of a real camera, shown as soon as it is there. */
++static void raw_frame(void) {
++	uint32_t was = raw.seq;
++	const char *why = raw_poll();
++	if (why) {
++		note("camera: %s", why);
++		source_start(SRC_SCENE);
++	} else if (raw.seq != was) {
++		frame_arrived();
++		zmc_present();
++	}
++}
++
  static void tick(void) {
 +	/* out of the front nobody sees the viewfinder, and drawing it kept a third of a core busy */
 +	static bool was_active, parked;
@@ -1142,8 +1727,14 @@ index 74cca27..3213c92 100644
 +			raw_close();	/* and the sensor off */
 +			parked = true;
 +		}
++		if (was_active) {
++			zmc_every(FPS_MS, tick);
++		}
 +		was_active = false;
 +		return;
++	}
++	if (!was_active) {
++		zmc_every(POLL_MS, tick);
 +	}
 +	was_active = true;
 +	if (parked) {
@@ -1151,17 +1742,55 @@ index 74cca27..3213c92 100644
 +		source_start(SRC_RAW);
 +	}
  	uint32_t now = zmc_now_ms();
- 	static uint32_t last_scene;
+-	static uint32_t last_scene;
++	static uint32_t last_scene, last_ui;
++	if (src.kind == SRC_RAW) {
++		raw_frame();
++	}
++	if (now - last_ui < FPS_MS - POLL_MS / 2) {
++		return;
++	}
++	last_ui = now;
  	if (ui.dial >= 0 && !ui.dial_closing) {
-@@ -1827,6 +2069,7 @@ static void tick(void) {
- 	if (ui.recording && now - ui.rec_start >= 1000) {
- 		chrome_redraw_mark();	/* the clock in the corner */
+ 		ui.dial_anim = fmin(1, ui.dial_anim + 0.16);
+ 	} else if (ui.dial_closing) {
+@@ -1824,9 +2196,17 @@ static void tick(void) {
+ 			}
+ 		}
+ 	}
+-	if (ui.recording && now - ui.rec_start >= 1000) {
+-		chrome_redraw_mark();	/* the clock in the corner */
++	if (ui.recording) {
++		/* the clock and the blinking dot: only when one of them changes. Drawing the
++		 * controls and sending them to the GPU for every frame cost a third of the frame rate */
++		static uint32_t shown;
++		uint32_t look = (now - ui.rec_start) / 1000 * 2 + (now / 600) % 2;
++		if (look != shown) {
++			shown = look;
++			chrome_redraw_mark();
++		}
  	}
 +	flash_tick(now);
  	if (chrome_stale || ui.dial_anim > 0) {
  		zmc_present();
  	}
-@@ -1988,6 +2231,7 @@ int main(int argc, char **argv) {
+@@ -1834,14 +2214,7 @@ static void tick(void) {
+ 		last_scene = now;
+ 		save_finish();
+ 		if (src.kind == SRC_RAW) {
+-			uint32_t was = raw.seq;
+-			const char *why = raw_poll();
+-			if (why) {
+-				note("camera: %s", why);
+-				source_start(SRC_SCENE);
+-			} else if (raw.seq != was) {
+-				frame_arrived();
+-			}
++			return;		/* raw_frame does it */
+ 		} else if (src.kind == SRC_SCENE) {
+ 			scene_frame(now / 1000.0);
+ 			frame_arrived();
+@@ -1988,6 +2361,7 @@ int main(int argc, char **argv) {
  	snprintf(pics, sizeof(pics), "%s/Pictures", home ? home : ".");
  	mkdir(pics, 0755);
  	mkdir(roll_dir, 0755);	/* captures fail quietly without it */
@@ -1169,7 +1798,7 @@ index 74cca27..3213c92 100644
  	int dial_arg = -1;
  	const char *out_png = NULL;
  	for (int i = 1; i < argc; i++) {
-@@ -2020,6 +2264,7 @@ int main(int argc, char **argv) {
+@@ -2020,6 +2394,7 @@ int main(int argc, char **argv) {
  		device_path = "/dev/video0";
  	}
  	int status = zmc_run(&camera, 0);
@@ -1237,3 +1866,191 @@ index 66dc8af..a248097 100644
  		if (touch_until && boost_ms() >= touch_until) {
  			touch_release();
  		}
+diff --git a/ztmetro/ztmetro.c b/ztmetro/ztmetro.c
+index c4b19f4..12fa91b 100644
+--- a/ztmetro/ztmetro.c
++++ b/ztmetro/ztmetro.c
+@@ -454,6 +454,7 @@ enum touch_role {
+ 	ROLE_MENU,	/* while the app list's menu is open */
+ 	ROLE_BOARD,	/* while the app list's letters are up */
+ 	ROLE_HYPER,	/* on Hyperscan, the search over everything */
++	ROLE_TOAST,	/* on a notification's banner */
+ 	ROLE_RETRO,	/* on a ztRetrofit style's home (the DotMatrix launcher) */
+ };
+ 
+@@ -5136,11 +5137,17 @@ static void set_scroll(struct zt_server *server, double scroll) {
+ 
+ /* ---- status bar ---------------------------------------------------------- */
+ 
+-static int read_battery(void) {
+-	/* the battery ztOSIAL's Power1 names, else the one its generic backend
+-	 * would pick (core/ztos-hw.h), asked once */
++/* A fuel gauge can be slow to answer: the Mi Max 2's (pmi8994) takes half a second, as it reads
++ * the PMIC's memory. Asked while the status bar is drawn, that stopped the whole screen, every
++ * app's frames too, for 0.4 to 1.1 s about every ten seconds. So a thread asks, and only after
++ * a drawing wanted to know (none do with the screen off), and drawing gets what was heard last. */
++static char battery_path[300];
++static volatile int battery_heard = -1;
++static volatile bool battery_asked;
++
++static int battery_ask(void) {
+ 	int capacity = -1;
+-	FILE *f = fopen(hw_file(hw_battery(), "capacity"), "r");
++	FILE *f = fopen(battery_path, "r");
+ 	if (f) {
+ 		if (fscanf(f, "%d", &capacity) != 1)
+ 			capacity = -1;
+@@ -5149,6 +5156,44 @@ static int read_battery(void) {
+ 	return capacity;
+ }
+ 
++static void *battery_thread(void *arg) {
++	(void)arg;
++	for (;;) {
++		sleep(8);
++		while (!battery_asked) {
++			usleep(500000);
++		}
++		battery_asked = false;
++		battery_heard = battery_ask();
++	}
++	return NULL;
++}
++
++static int read_battery(void) {
++	/* the battery ztOSIAL's Power1 names, else the one its generic backend
++	 * would pick (core/ztos-hw.h), asked once */
++	static bool started;
++	if (!started) {
++		started = true;
++		snprintf(battery_path, sizeof(battery_path), "%s", hw_file(hw_battery(), "capacity"));
++		battery_heard = battery_ask();	/* the first answer is waited for */
++		pthread_t thread;
++		if (pthread_create(&thread, NULL, battery_thread, NULL) == 0) {
++			pthread_detach(thread);
++		} else {
++			battery_path[0] = 0;	/* no thread: ask every time, as before */
++		}
++	}
++	if (!battery_path[0]) {
++		snprintf(battery_path, sizeof(battery_path), "%s", hw_file(hw_battery(), "capacity"));
++		int capacity = battery_ask();
++		battery_path[0] = 0;
++		return capacity;
++	}
++	battery_asked = true;
++	return battery_heard;
++}
++
+ /* A Wi-Fi interface: one the kernel calls wireless. Not every name with a w is
+  * one (waydroid0, Waydroid's bridge, is always up). */
+ static bool net_wireless(const char *name) {
+@@ -8301,6 +8346,39 @@ static void launch_cmd(struct zt_server *server, const char *cmd) {
+ 	launch(server, cmd);
+ }
+ 
++/* Bring up the app a notification is from. `who` and `app` are as in
++ * note_key. False: it is not in the app list. */
++static bool note_open(struct zt_server *server, int note) {
++	const char *app = server->notes[note].app;
++	char id[96], atl[120];
++	const char *base = strrchr(server->notes[note].who, '/');
++	snprintf(id, sizeof(id), "%s", base ? base + 1 : server->notes[note].who);
++	size_t len = strlen(id);
++	if (len > 8 && strcmp(id + len - 8, ".desktop") == 0) {
++		id[len - 8] = 0;
++	}
++	const char *package = strncmp(id, "waydroid.", 9) == 0 ? id + 9 : id;
++	size_t n = strlen(package);
++	snprintf(atl, sizeof(atl), " launch %s ", package);
++	for (int pass = n ? 0 : 1; pass < 2; pass++) {	/* by its id, then by name */
++		for (int i = 0; i < server->n_items; i++) {
++			const struct app_item *it = &server->items[i];
++			if (it->header) {
++				continue;
++			}
++			const char *file = strrchr(it->desktop_path, '/');
++			file = file ? file + 1 : it->desktop_path;
++			if (pass ? app[0] && strcasecmp(it->name, app) == 0 : strstr(it->command, atl) ||
++					(strncasecmp(file, package, n) == 0 && strcmp(file + n, ".desktop") == 0)) {
++				server->tapped = server->tapped_item = -1;
++				launch(server, it->command);
++				return true;
++			}
++		}
++	}
++	return false;
++}
++
+ /* Start a helper and do not wait for it: nothing here may block a frame. */
+ static void run_detached(const char *program, const char *a1, const char *a2, const char *a3) {
+ 	/* nested, these would act on the desktop (nmcli, wpctl, systemctl reboot,
+@@ -8455,8 +8533,17 @@ static void shade_activate(struct zt_server *server, int index) {
+ 		break;
+ 	default:
+ 		if (index >= 20 && index - 20 < server->n_notes) {
+-			/* a notification: opened to all of its text, or shut again */
+-			server->notes[index - 20].expanded = !server->notes[index - 20].expanded;
++			/* a notification: its app, once all of its text has been seen;
++			 * without an app it is opened to all of its text, or shut again */
++			int i = index - 20;
++			bool cut = !server->notes[i].expanded &&
++				text_width(server->notes[i].text, FONT_REGULAR, 13.5) > server->width - 90;
++			if (!cut && note_open(server, i)) {
++				hap(server, HAP_TAP, HG_SYSTEM);
++				shade_set_open(server, false);
++				break;
++			}
++			server->notes[i].expanded = !server->notes[i].expanded;
+ 			server->notes_dirty = true;
+ 			draw_shade(server);
+ 			damage(server);
+@@ -9897,6 +9984,9 @@ static void edit_end(struct zt_server *server) {
+ 	if (server->edit >= 0 && server->edit < server->n_tiles) {
+ 		server->tiles[server->edit].held = false;
+ 	}
++	if (server->drag_touch) {
++		save_tiles(server);	/* carried until now: it stays where it got to */
++	}
+ 	server->drag_touch = NULL;
+ 	server->moving = true;
+ 	animate(server, &server->edit_t, 0.0f, EDIT_MS, 0, false);
+@@ -11634,10 +11724,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
+ 		return;
+ 	}
+ 	if (server->toast_y > 0.5f && y < TOAST_H) {
+-		/* a finger on a notification's banner puts it away */
++		/* a finger on a notification's banner puts it away, and a tap opens its app */
+ 		wl_event_source_timer_update(server->toast_timer, 0);
+ 		toast_hide(server);
+-		p->role = ROLE_NONE;
++		p->role = ROLE_TOAST;
+ 		return;
+ 	}
+ 	if (server->call_over_lock && server->shown && server->shown->mapped &&
+@@ -12085,8 +12175,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
+ 			break;
+ 		}
+ 		if (p->dragging) {
+-			server->tiles[server->edit].held = true;
+-			tile_drag(server, p);
++			/* not once another finger ended the editing: nothing would let go of the tile */
++			if (server->drag_touch == p) {
++				server->tiles[server->edit].held = true;
++				tile_drag(server, p);
++			}
+ 			break;
+ 		}
+ 		if (p->index >= 0) {
+@@ -12224,6 +12317,11 @@ static void touch_end(struct zt_server *server, int32_t id, uint32_t time, bool
+ 		return;
+ 	}
+ 	switch (p->role) {
++	case ROLE_TOAST:
++		if (!cancelled && !p->moved && !server->locked && server->n_notes > 0) {
++			note_open(server, 0);
++		}
++		break;
+ 	case ROLE_RETRO:
+ 		if (server->dm) {
+ 			dm_launcher_touch(server->dm, cancelled ? DM_TOUCH_CANCEL : DM_TOUCH_UP,
