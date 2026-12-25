@@ -1,0 +1,24 @@
+--- a/usr/lib/msm-modem-uim-selection
++++ b/usr/local/lib/ztos/msm-modem-uim-selection
+@@ -67,6 +67,21 @@
+ 		exit 0
+ 	fi
+ 
++	# ztOS: a slot that was powered and got no answer from a card ("no-atr-received")
++	# is empty. When every slot says so for 3 seconds in a row there is no SIM to wait for.
++	if printf "%s" "$QMI_CARDS" | grep -Fq "Card state:" &&
++		! printf "%s" "$QMI_CARDS" | grep -F "Card state:" | grep -Fvq "no-atr-received"
++	then
++		empty=$((${empty:-0}+1))
++		if [ "$empty" -ge 3 ]
++		then
++			echo "No card answered in any slot, not waiting further ($count seconds)."
++			exit 0
++		fi
++	else
++		empty=0
++	fi
++
+ 	sleep 1
+ 	count=$((count+1))
+ 	QMI_CARDS=$($QMICLI_MODEM --uim-get-card-status)

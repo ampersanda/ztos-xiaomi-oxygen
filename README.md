@@ -55,6 +55,8 @@ Measured on the phone on 24 December 2026.
 | Saving a 12 MP photo, PNG before and JPEG after | about 15 s | 1.7 s | [#18](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/18) |
 | Second launch of WhatsApp | 33 s | 12 s | [#14](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/14) |
 | Late frames while swiping during the first setup of Waydroid | 8 to 39% | 7 to 8% | [#9](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/9) |
+| Startup with no SIM | 62 s | 32 s | [#5](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/5) |
+| Frames drawn by an idle Start screen in 10 s with no SIM | 67 | 23 to 32 | |
 | Video recording, frames per second | 11 | 24 | [#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16) |
 | WebGL test page in Brave, software drawing before and GPU after | 6 fps | 17 fps | [#17](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17) |
 

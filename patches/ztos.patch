@@ -1,3 +1,20 @@
+diff --git a/android/push/zrn-pushd.c b/android/push/zrn-pushd.c
+index fbdb85f..4ab0692 100644
+--- a/android/push/zrn-pushd.c
++++ b/android/push/zrn-pushd.c
+@@ -493,6 +493,12 @@ static void identity_refresh(void)
+ {
+ 	if (identity_running)
+ 		return;
++	if (access(RECOVER, X_OK) != 0) {
++		/* a system without ztOS's Waydroid and microG: nothing to ask, and sudo would
++		 * log a refusal every ten minutes. Looked for again, as it may be installed later */
++		timer_arm(&identity_timer, 10 * 60 * 1000);
++		return;
++	}
+ 	char *argv[] = { "/usr/bin/sudo", "-n", RECOVER, "microg", NULL };
+ 	if (spawn(argv, NULL, 0, true, identity_done, NULL))
+ 		identity_running = true;
 diff --git a/os/overlay/usr/local/bin/ztos-android b/os/overlay/usr/local/bin/ztos-android
 index b4f1fcb..1495f41 100755
 --- a/os/overlay/usr/local/bin/ztos-android
@@ -357,7 +374,7 @@ index bfd2c28..17f25c6 100644
  		return false;
  	}
 diff --git a/ztmetro/camera/raw-source.h b/ztmetro/camera/raw-source.h
-index fd8eae7..e1bba25 100644
+index fd8eae7..00c32cc 100644
 --- a/ztmetro/camera/raw-source.h
 +++ b/ztmetro/camera/raw-source.h
 @@ -18,13 +18,20 @@
@@ -721,16 +738,23 @@ index fd8eae7..e1bba25 100644
  	unsigned i = raw.info.index;
  	const uint8_t *base = raw_base(i);
  	glActiveTexture(GL_TEXTURE0);
-@@ -668,7 +856,7 @@ static void raw_develop(void) {
+@@ -668,7 +856,14 @@ static void raw_develop(void) {
  	} else {
  		raw_upload(base);
  	}
 -	int w = raw.info.w, h = raw.info.h;
 +	int w = raw.info.w >> view, h = raw.info.h >> view;
++	if (view && raw_video && plain.fd >= 0 && plain.w < w) {
++		/* while a video is recorded, no more than the video's size: the front camera's
++		 * viewfinder is 1296x972, two thirds more for the GPU to draw than the rear
++		 * one's, and its video had 18 frames a second for it */
++		w = plain.w;
++		h = plain.h;
++	}
  	GLint old_fbo = 0, vp[4];
  	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &old_fbo);
  	glGetIntegerv(GL_VIEWPORT, vp);
-@@ -698,26 +886,45 @@ static void raw_develop(void) {
+@@ -698,26 +893,45 @@ static void raw_develop(void) {
  	glBindFramebuffer(GL_FRAMEBUFFER, raw.fbo);
  	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, raw.out_tex, 0);
  	glViewport(0, 0, w, h);
@@ -786,7 +810,7 @@ index fd8eae7..e1bba25 100644
  	glBindFramebuffer(GL_FRAMEBUFFER, old_fbo);
  	glViewport(vp[0], vp[1], vp[2], vp[3]);
  	if (blend) {
-@@ -736,16 +943,29 @@ static void raw_develop(void) {
+@@ -736,16 +950,30 @@ static void raw_develop(void) {
   * The core's own program and buffers come back afterwards; every core draw sets
   * its texture and vertices again.
   */
@@ -797,7 +821,8 @@ index fd8eae7..e1bba25 100644
 +	if (!raw.seq || !raw_gl()) {
 +		return;
 +	}
-+	if (raw.drawn != raw.seq || raw.out_w != (int)raw.info.w / 2) {
++	/* a new frame, or the picture there is a photo's, developed at full size */
++	if (raw.drawn != raw.seq || raw.out_w == (int)raw.info.w) {
 +		GLint old = 0;
 +		glGetIntegerv(GL_CURRENT_PROGRAM, &old);
 +		raw_develop(true);
@@ -820,7 +845,7 @@ index fd8eae7..e1bba25 100644
  	glUseProgram(raw.disp);
  	glActiveTexture(GL_TEXTURE0);
  	glBindTexture(GL_TEXTURE_2D, raw.out_tex);
-@@ -761,7 +981,7 @@ static void raw_draw(void) {
+@@ -761,7 +989,7 @@ static void raw_draw(void) {
  		 1, -1, bottom, v0,
  	};
  	glUniform1f(raw.d_pitch, zmc.style == ZMC_STYLE_DOTMATRIX ? (float)(zmg_dot_pitch * zmc.scale) : 0.0f);
@@ -829,7 +854,7 @@ index fd8eae7..e1bba25 100644
  	glBindBuffer(GL_ARRAY_BUFFER, 0);
  	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), q);
  	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), q + 2);
-@@ -769,25 +989,161 @@ static void raw_draw(void) {
+@@ -769,25 +997,161 @@ static void raw_draw(void) {
  	glUseProgram(old);
  }
  
@@ -994,7 +1019,7 @@ index fd8eae7..e1bba25 100644
  		raw_set_focus(focus);
  		double until = raw_now() + 4;
  		uint32_t first = raw.info.seq;
-@@ -819,9 +1175,29 @@ static cairo_surface_t *raw_capture(void) {
+@@ -819,9 +1183,29 @@ static cairo_surface_t *raw_capture(void) {
  		raw_set_exposure(c, g);
  		raw_set_focus(focus);
  	}
@@ -1026,7 +1051,7 @@ index fd8eae7..e1bba25 100644
  	uint8_t *px = malloc((size_t)w * h * 4);
  	cairo_surface_t *sf = px ? cairo_image_surface_create(CAIRO_FORMAT_ARGB32, h, w) : NULL;
  	if (px && cairo_surface_status(sf) == CAIRO_STATUS_SUCCESS) {
-@@ -835,10 +1211,11 @@ static cairo_surface_t *raw_capture(void) {
+@@ -835,10 +1219,11 @@ static cairo_surface_t *raw_capture(void) {
  		int st = cairo_image_surface_get_stride(sf);
  		cairo_surface_flush(sf);
  		/* the same mapping as raw_draw: screen row y is the frame's u, screen column x its v */
@@ -1040,7 +1065,7 @@ index fd8eae7..e1bba25 100644
  				const uint8_t *s = px + ((size_t)(h - 1 - x) * w + u) * 4;
  				row[x] = 0xff000000u | (uint32_t)s[0] << 16 | (uint32_t)s[1] << 8 | s[2];
  			}
-@@ -849,16 +1226,5 @@ static cairo_surface_t *raw_capture(void) {
+@@ -849,16 +1234,5 @@ static cairo_surface_t *raw_capture(void) {
  		sf = NULL;
  	}
  	free(px);
@@ -1867,7 +1892,7 @@ index 66dc8af..a248097 100644
  			touch_release();
  		}
 diff --git a/ztmetro/ztmetro.c b/ztmetro/ztmetro.c
-index c4b19f4..12fa91b 100644
+index c4b19f4..65f9480 100644
 --- a/ztmetro/ztmetro.c
 +++ b/ztmetro/ztmetro.c
 @@ -454,6 +454,7 @@ enum touch_role {
@@ -1945,7 +1970,22 @@ index c4b19f4..12fa91b 100644
  /* A Wi-Fi interface: one the kernel calls wireless. Not every name with a w is
   * one (waydroid0, Waydroid's bridge, is always up). */
  static bool net_wireless(const char *name) {
-@@ -8301,6 +8346,39 @@ static void launch_cmd(struct zt_server *server, const char *cmd) {
+@@ -5204,9 +5249,12 @@ static bool cell_registered(struct zt_server *server) {
+ 	return strcmp(server->cell_reg, "home") == 0 || strcmp(server->cell_reg, "roaming") == 0;
+ }
+ 
+-/* The modem reports and is not on a network: searching, or no service. */
++/* The modem reports and is not on a network: searching, or no service. Not without a SIM:
++ * nothing is searched for then, and the sweep drew the status bar every 280 ms for as long as
++ * the screen was on. */
+ static bool cell_searching(struct zt_server *server) {
+-	return server->cell_known && !server->cell_airplane && !cell_registered(server);
++	return server->cell_known && !server->cell_airplane && !cell_registered(server) &&
++		strcmp(server->cell_sim, "absent") != 0;
+ }
+ 
+ #define SIGNAL_SWEEP_MS 280	/* one bar to the next */
+@@ -8301,6 +8349,39 @@ static void launch_cmd(struct zt_server *server, const char *cmd) {
  	launch(server, cmd);
  }
  
@@ -1985,7 +2025,7 @@ index c4b19f4..12fa91b 100644
  /* Start a helper and do not wait for it: nothing here may block a frame. */
  static void run_detached(const char *program, const char *a1, const char *a2, const char *a3) {
  	/* nested, these would act on the desktop (nmcli, wpctl, systemctl reboot,
-@@ -8455,8 +8533,17 @@ static void shade_activate(struct zt_server *server, int index) {
+@@ -8455,8 +8536,17 @@ static void shade_activate(struct zt_server *server, int index) {
  		break;
  	default:
  		if (index >= 20 && index - 20 < server->n_notes) {
@@ -2005,7 +2045,7 @@ index c4b19f4..12fa91b 100644
  			server->notes_dirty = true;
  			draw_shade(server);
  			damage(server);
-@@ -9897,6 +9984,9 @@ static void edit_end(struct zt_server *server) {
+@@ -9897,6 +9987,9 @@ static void edit_end(struct zt_server *server) {
  	if (server->edit >= 0 && server->edit < server->n_tiles) {
  		server->tiles[server->edit].held = false;
  	}
@@ -2015,7 +2055,7 @@ index c4b19f4..12fa91b 100644
  	server->drag_touch = NULL;
  	server->moving = true;
  	animate(server, &server->edit_t, 0.0f, EDIT_MS, 0, false);
-@@ -11634,10 +11724,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
+@@ -11634,10 +11727,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
  		return;
  	}
  	if (server->toast_y > 0.5f && y < TOAST_H) {
@@ -2028,7 +2068,7 @@ index c4b19f4..12fa91b 100644
  		return;
  	}
  	if (server->call_over_lock && server->shown && server->shown->mapped &&
-@@ -12085,8 +12175,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
+@@ -12085,8 +12178,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
  			break;
  		}
  		if (p->dragging) {
@@ -2042,7 +2082,7 @@ index c4b19f4..12fa91b 100644
  			break;
  		}
  		if (p->index >= 0) {
-@@ -12224,6 +12317,11 @@ static void touch_end(struct zt_server *server, int32_t id, uint32_t time, bool
+@@ -12224,6 +12320,11 @@ static void touch_end(struct zt_server *server, int32_t id, uint32_t time, bool
  		return;
  	}
  	switch (p->role) {
