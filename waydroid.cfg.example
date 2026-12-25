@@ -2,3 +2,8 @@
 # The default drawing mode hangs in Mesa on the Adreno 506 and Android never finishes booting
 debug.renderengine.backend = threaded
 ro.hardware.vulkan =
+
+# Not for waydroid.cfg: add these two lines to /var/lib/waydroid/lxc/waydroid/config.
+# Android then gets the processor time the shell does not need and at most five of the eight cores.
+# lxc.cgroup2.cpu.weight = 20
+# lxc.cgroup2.cpu.max = 500000 100000

@@ -36,7 +36,7 @@ Taken on the phone on 24 December 2026.
 | Calls, SMS, mobile data and headphones | Not tested | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
 | Calls and SMS after startup | Ready only after 61 seconds without a SIM | [#5](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/5) |
 | Android apps with ATL | F-Droid opens. WhatsApp reaches the welcome screen with ATL build 48 | [#8](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/8) |
-| Waydroid | Boots with the settings in `waydroid.cfg.example`. The first setup was very slow and was not tested again | [#9](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/9) |
+| Waydroid | Boots with the settings in `waydroid.cfg.example`. With the two CPU limits at the end of that file the phone stays usable during the first setup | [#9](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/9) |
 | Flutter apps | Work, also with ClojureDart. See [Flutter apps](#flutter-apps) | |
 
 ## Performance
@@ -54,6 +54,7 @@ Measured on the phone on 24 December 2026.
 | CPU used by the hidden camera app | 37% | 0% | [#7](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/7) |
 | Saving a 12 MP photo, PNG before and JPEG after | about 15 s | 1.7 s | [#18](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/18) |
 | Second launch of WhatsApp | 33 s | 12 s | [#14](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/14) |
+| Late frames while swiping during the first setup of Waydroid | 8 to 39% | 7 to 8% | [#9](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/9) |
 | Video recording, frames per second | 11 | 24 | [#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16) |
 | WebGL test page in Brave, software drawing before and GPU after | 6 fps | 17 fps | [#17](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17) |
 
