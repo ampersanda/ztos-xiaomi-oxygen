@@ -13,6 +13,7 @@
 - The heat limit now reads this phone's CPU and GPU sensors
 - 1.8 GB of compressed swap
 - Video is encoded by the hardware H.264 encoder from frames the GPU has already turned and converted
+- The screen stays on while the camera records. The shell offers the idle-inhibit protocol to the app in front
 
 ## 0.1.0 (24 December 2026)
 

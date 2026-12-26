@@ -41,10 +41,21 @@ index b4f1fcb..1495f41 100755
          for change in sync_waydroid(): print(change)
          for metadata in installed().values():
 diff --git a/ztmetro/Makefile b/ztmetro/Makefile
-index 6be9cc6..023b30a 100644
+index 6be9cc6..52bf3a7 100644
 --- a/ztmetro/Makefile
 +++ b/ztmetro/Makefile
-@@ -65,7 +65,7 @@ APP_LIBS = $(DM_WRAP_LDFLAGS) $(shell pkg-config --libs $(APP_PKGS)) $(IAL_LIBS)
+@@ -56,16 +56,16 @@ apps/ztapps: apps/ztapps.c
+ 
+ # ZrnMetroCore: the window, motion and widgets our own apps share
+ VIEWPORTER := $(WP)/stable/viewporter/viewporter.xml
+-CORE = core/zrnmetrocore.c core/zrnmetrogpu.c core/xdg-shell-protocol.c core/viewporter-protocol.c \
++CORE = core/zrnmetrocore.c core/zrnmetrogpu.c core/xdg-shell-protocol.c core/viewporter-protocol.c core/idle-inhibit-protocol.c \
+ 	retro/dotmatrix.c retro/dm-chrome.c $(DM_WRAP)
+-CORE_DEPS = $(CORE) core/zrnboard.h retro/dotmatrix.h retro/dm-chrome.h retro/dm-glyphs.h core/zrnmetrocore.h core/zrnmetrogpu.h core/zrnmetrorender.h core/xdg-shell-client-protocol.h core/viewporter-client-protocol.h
++CORE_DEPS = $(CORE) core/zrnboard.h retro/dotmatrix.h retro/dm-chrome.h retro/dm-glyphs.h core/zrnmetrocore.h core/zrnmetrogpu.h core/zrnmetrorender.h core/xdg-shell-client-protocol.h core/viewporter-client-protocol.h core/idle-inhibit-client-protocol.h
+ APP_BUILD = $(CC) $(CFLAGS) $(WARN) -Icore $(shell pkg-config --cflags $(APP_PKGS)) $(IAL_FLAGS)
+ APP_LIBS = $(DM_WRAP_LDFLAGS) $(shell pkg-config --libs $(APP_PKGS)) $(IAL_LIBS) -lm
+ 
  # ztCamera: the camera, in the Lumia Camera look (see camera/CAMERA-DRIVERS.md
  # for why its viewfinder runs against a source that is not a sensor)
  camera/ztcamera: camera/ztcamera.c camera/raw-source.h camera/camss-source.h $(CORE_DEPS)
@@ -53,6 +64,30 @@ index 6be9cc6..023b30a 100644
  
  settings/ztsettings: settings/ztsettings.c settings/boostpage.h $(CORE_DEPS)
  	$(APP_BUILD) -o $@ settings/ztsettings.c $(CORE) $(APP_LIBS) -lcrypt
+@@ -185,6 +185,14 @@ core/viewporter-client-protocol.h:
+ core/viewporter-protocol.c:
+ 	wayland-scanner private-code $(VIEWPORTER) $@
+ 
++# idle-inhibit: an app keeps the screen on, as the camera does while recording
++IDLE_INHIBIT := $(WP)/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml
++core/idle-inhibit-client-protocol.h:
++	wayland-scanner client-header $(IDLE_INHIBIT) $@
++
++core/idle-inhibit-protocol.c:
++	wayland-scanner private-code $(IDLE_INHIBIT) $@
++
+ # A program built on another machine (a laptop's x86-64 build copied over with
+ # the sources) looks up to date to make and would be installed as it is, and
+ # then fails with "Exec format error". Refuse it: the built programs must be for
+@@ -260,7 +268,7 @@ install: check-arch
+ 
+ clean:
+ 	rm -f sound/ztsound osial/ztosial auth/ztos-polkit-agent sounds/ztos-sounds ztmetro apps/ztapps xdg-shell-protocol.h settings/ztsettings devtest/zrndevtest devices/ztdevices power/ztpower perfd/zrnperfd touchkeyd/ztos-touchkeyd touchkeyd/ztos-virtualkeyd sensord/ztoscsf-sensord modemd/ztoscorenetworkingd csf/ztoscsf notifyd/ztnotifyd splash/ztos-splash \
+-		phone/ztphone messages/ztmessages contacts/ztcontacts files/ztfiles store/ztstore camera/ztcamera core/viewporter-protocol.c core/viewporter-client-protocol.h \
++		phone/ztphone messages/ztmessages contacts/ztcontacts files/ztfiles store/ztstore camera/ztcamera core/viewporter-protocol.c core/viewporter-client-protocol.h core/idle-inhibit-protocol.c core/idle-inhibit-client-protocol.h \
+ 		core/xdg-shell-client-protocol.h core/xdg-shell-protocol.c
+ 
+ # Uses a private Wayland seat; does not touch the running compositor or display.
 diff --git a/ztmetro/camera/camss-source.h b/ztmetro/camera/camss-source.h
 index bfd2c28..17f25c6 100644
 --- a/ztmetro/camera/camss-source.h
@@ -1147,7 +1182,7 @@ index fd8eae7..9ae25bd 100644
  	return sf;
  }
 diff --git a/ztmetro/camera/ztcamera.c b/ztmetro/camera/ztcamera.c
-index 74cca27..efcbf42 100644
+index 74cca27..8244755 100644
 --- a/ztmetro/camera/ztcamera.c
 +++ b/ztmetro/camera/ztcamera.c
 @@ -14,8 +14,8 @@
@@ -1484,7 +1519,7 @@ index 74cca27..efcbf42 100644
  	ui.flash_at = zmc_now_ms();
  	zmc_haptic("click");
  	note("saving");
-@@ -766,15 +936,100 @@ static void save_finish(void) {
+@@ -766,21 +936,107 @@ static void save_finish(void) {
  	note("saved %s", strrchr(save.path, '/') + 1);
  }
  
@@ -1589,10 +1624,18 @@ index 74cca27..efcbf42 100644
  		note("cannot record: %s", strerror(errno));
  		return;
  	}
-@@ -790,19 +1045,69 @@ static void record_stop(const char *why) {
+ 	ui.recording = true;
+ 	ui.rec_start = ui.rec_last_write = zmc_now_ms();
+ 	ui.rec_bytes = 0;
++	zmc_keep_screen_on(true);
+ 	zmc_haptic("heavy");
+ 	chrome_redraw_mark();
+ }
+@@ -790,19 +1046,70 @@ static void record_stop(const char *why) {
  		return;
  	}
  	ui.recording = false;
++	zmc_keep_screen_on(false);
 +	raw_video = false;
 +	yuv_waiting = false;
  	if (ui.rec_fd >= 0) {
@@ -1660,7 +1703,7 @@ index 74cca27..efcbf42 100644
  	uint32_t now = zmc_now_ms();
  	if (now - ui.fps_clock >= 1000) {
  		ui.fps = (int)(ui.frames * 1000 / (now - ui.fps_clock));
-@@ -810,7 +1115,7 @@ static void frame_arrived(void) {
+@@ -810,7 +1117,7 @@ static void frame_arrived(void) {
  		ui.fps_clock = now;
  		chrome_redraw_mark();
  	}
@@ -1669,7 +1712,7 @@ index 74cca27..efcbf42 100644
  		const uint8_t *data = cairo_image_surface_get_data(src.frame);
  		size_t left = (size_t)cairo_image_surface_get_stride(src.frame) * src.h;
  		while (left) {
-@@ -1238,9 +1543,11 @@ static void chrome_draw(cairo_t *cr) {
+@@ -1238,9 +1545,11 @@ static void chrome_draw(cairo_t *cr) {
  		} else if (src.kind == SRC_SCENE && device_path) {
  			src_label = "camera";
  		}
@@ -1684,7 +1727,7 @@ index 74cca27..efcbf42 100644
  		for (int i = 0; i < MENU_ITEMS; i++) {
  			labels[i] = buf[i];
  		}
-@@ -1270,8 +1577,8 @@ static void chrome_draw(cairo_t *cr) {
+@@ -1270,8 +1579,8 @@ static void chrome_draw(cairo_t *cr) {
  			"the dials drive the test scene; a real camera,",
  			"when one arrives, is driven through V4L2.",
  			"",
@@ -1695,7 +1738,7 @@ index 74cca27..efcbf42 100644
  		};
  		for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
  			zmc_text_centred(cr, lines[i], FONT_REGULAR, 12, zmc.width / 2, y);
-@@ -1395,7 +1702,12 @@ static void overlay(int page) {
+@@ -1395,7 +1704,12 @@ static void overlay(int page) {
  	}
  	/* the viewfinder: the frame's middle, filling the screen */
  	if (src.kind == SRC_RAW) {
@@ -1708,7 +1751,7 @@ index 74cca27..efcbf42 100644
  	} else if (src.frame) {
  		int fw = cairo_image_surface_get_width(src.frame), fh = cairo_image_surface_get_height(src.frame);
  		double k = fmax((double)zmc.width / fw, (double)zmc.height / fh);
-@@ -1538,8 +1850,13 @@ static void aperture_toggle(void) {
+@@ -1538,8 +1852,13 @@ static void aperture_toggle(void) {
  static void facing_toggle(void) {
  	static bool ir_parked;	/* IR has no picture yet: the test scene shows, the next tap is rear */
  	if (src.kind == SRC_RAW || ir_parked) {
@@ -1724,7 +1767,7 @@ index 74cca27..efcbf42 100644
  		ui.front = raw.cam == RAW_FRONT;
  		ir_parked = raw.cam == RAW_IR;
  		source_start(SRC_RAW);
-@@ -1571,6 +1888,62 @@ static void dial_close(void) {
+@@ -1571,6 +1890,62 @@ static void dial_close(void) {
  	zmc_haptic("tap");
  }
  
@@ -1787,7 +1830,7 @@ index 74cca27..efcbf42 100644
  static void capture_or_start(void) {
  	if (ui.mode == MODE_VIDEO) {
  		if (ui.recording) {
-@@ -1585,24 +1958,19 @@ static void capture_or_start(void) {
+@@ -1585,24 +1960,19 @@ static void capture_or_start(void) {
  		chrome_redraw_mark();
  		return;
  	}
@@ -1815,7 +1858,7 @@ index 74cca27..efcbf42 100644
  	}
  	if (review_shot) {
  		ui.reviewing = true;
-@@ -1760,9 +2128,11 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+@@ -1760,9 +2130,11 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
  			case 1: ui.grid = !ui.grid; break;
  			case 2: ui.timer_setting = ui.timer_setting == 0 ? 3 : ui.timer_setting == 3 ? 10 : 0;
  				break;
@@ -1830,7 +1873,7 @@ index 74cca27..efcbf42 100644
  			}
  			ui.menu = false;
  			zmc_haptic("tap");
-@@ -1793,9 +2163,54 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+@@ -1793,9 +2165,54 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
  
  static void v4l2_ready(int fd, void *data);
  
@@ -1886,7 +1929,7 @@ index 74cca27..efcbf42 100644
  	if (ui.dial >= 0 && !ui.dial_closing) {
  		ui.dial_anim = fmin(1, ui.dial_anim + 0.16);
  	} else if (ui.dial_closing) {
-@@ -1824,9 +2239,17 @@ static void tick(void) {
+@@ -1824,9 +2241,17 @@ static void tick(void) {
  			}
  		}
  	}
@@ -1906,7 +1949,7 @@ index 74cca27..efcbf42 100644
  	if (chrome_stale || ui.dial_anim > 0) {
  		zmc_present();
  	}
-@@ -1834,14 +2257,7 @@ static void tick(void) {
+@@ -1834,14 +2259,7 @@ static void tick(void) {
  		last_scene = now;
  		save_finish();
  		if (src.kind == SRC_RAW) {
@@ -1922,7 +1965,7 @@ index 74cca27..efcbf42 100644
  		} else if (src.kind == SRC_SCENE) {
  			scene_frame(now / 1000.0);
  			frame_arrived();
-@@ -1988,6 +2404,7 @@ int main(int argc, char **argv) {
+@@ -1988,6 +2406,7 @@ int main(int argc, char **argv) {
  	snprintf(pics, sizeof(pics), "%s/Pictures", home ? home : ".");
  	mkdir(pics, 0755);
  	mkdir(roll_dir, 0755);	/* captures fail quietly without it */
@@ -1930,7 +1973,7 @@ index 74cca27..efcbf42 100644
  	int dial_arg = -1;
  	const char *out_png = NULL;
  	for (int i = 1; i < argc; i++) {
-@@ -2020,6 +2437,7 @@ int main(int argc, char **argv) {
+@@ -2020,6 +2439,7 @@ int main(int argc, char **argv) {
  		device_path = "/dev/video0";
  	}
  	int status = zmc_run(&camera, 0);
@@ -1938,6 +1981,58 @@ index 74cca27..efcbf42 100644
  	record_stop(NULL);
  	source_stop();
  	return status;
+diff --git a/ztmetro/core/zrnmetrocore.c b/ztmetro/core/zrnmetrocore.c
+index 9cdb2d5..a7eeace 100644
+--- a/ztmetro/core/zrnmetrocore.c
++++ b/ztmetro/core/zrnmetrocore.c
+@@ -26,6 +26,7 @@
+ 
+ #include "xdg-shell-client-protocol.h"
+ #include "viewporter-client-protocol.h"
++#include "idle-inhibit-client-protocol.h"
+ #include "../retro/dm-chrome.h"
+ #include "zrnmetrocore.h"
+ #include "zrnboard.h"
+@@ -105,6 +106,18 @@ static bool held;		/* the hold was used: the lift is not a tap */
+ #define HOLD_MS	500
+ static struct wl_subcompositor *subcompositor;
+ static struct wp_viewporter *viewporter;
++static struct zwp_idle_inhibit_manager_v1 *idle_inhibit;
++static struct zwp_idle_inhibitor_v1 *idle_inhibitor;
++
++/* Keep the screen on while this app is in front, or let it sleep again. */
++void zmc_keep_screen_on(bool on) {
++	if (on && !idle_inhibitor && idle_inhibit && zmc.surface) {
++		idle_inhibitor = zwp_idle_inhibit_manager_v1_create_inhibitor(idle_inhibit, zmc.surface);
++	} else if (!on && idle_inhibitor) {
++		zwp_idle_inhibitor_v1_destroy(idle_inhibitor);
++		idle_inhibitor = NULL;
++	}
++}
+ static struct wl_surface *list_surface;
+ static struct wl_subsurface *list_sub;
+ static struct wp_viewport *list_view;
+@@ -3292,6 +3305,8 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
+ 		subcompositor = wl_registry_bind(registry, name, &wl_subcompositor_interface, 1);
+ 	} else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
+ 		viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
++	} else if (strcmp(interface, zwp_idle_inhibit_manager_v1_interface.name) == 0) {
++		idle_inhibit = wl_registry_bind(registry, name, &zwp_idle_inhibit_manager_v1_interface, 1);
+ 	} else if (strcmp(interface, xdg_wm_base_interface.name) == 0) {
+ 		zmc.wm_base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 1);
+ 		xdg_wm_base_add_listener(zmc.wm_base, &wm_base_listener, NULL);
+diff --git a/ztmetro/core/zrnmetrocore.h b/ztmetro/core/zrnmetrocore.h
+index 42201c7..04afa78 100644
+--- a/ztmetro/core/zrnmetrocore.h
++++ b/ztmetro/core/zrnmetrocore.h
+@@ -380,6 +380,7 @@ void zmc_list_lock(bool lock);
+  * haptics); the core already does this for presses, taps, sliders, tabs and
+  * the ends of a list, so an app only calls it for something of its own. */
+ void zmc_haptic(const char *kind);
++void zmc_keep_screen_on(bool on);
+ uint32_t zmc_now_ms(void);
+ void zmc_read_file(const char *path, char *out, size_t size);	/* first line, or "" */
+ uint32_t zmc_config_accent(void);
 diff --git a/ztmetro/perfd/zrnperfd.c b/ztmetro/perfd/zrnperfd.c
 index 66dc8af..a248097 100644
 --- a/ztmetro/perfd/zrnperfd.c
@@ -1999,10 +2094,18 @@ index 66dc8af..a248097 100644
  			touch_release();
  		}
 diff --git a/ztmetro/ztmetro.c b/ztmetro/ztmetro.c
-index c4b19f4..65f9480 100644
+index c4b19f4..e34cc60 100644
 --- a/ztmetro/ztmetro.c
 +++ b/ztmetro/ztmetro.c
-@@ -454,6 +454,7 @@ enum touch_role {
+@@ -89,6 +89,7 @@
+ #include <wlr/types/wlr_compositor.h>
+ #include <wlr/types/wlr_data_device.h>
+ #include <wlr/types/wlr_fractional_scale_v1.h>
++#include <wlr/types/wlr_idle_inhibit_v1.h>
+ #include <wlr/types/wlr_idle_notify_v1.h>
+ #include <wlr/types/wlr_input_device.h>
+ #include <wlr/types/wlr_keyboard.h>
+@@ -454,6 +455,7 @@ enum touch_role {
  	ROLE_MENU,	/* while the app list's menu is open */
  	ROLE_BOARD,	/* while the app list's letters are up */
  	ROLE_HYPER,	/* on Hyperscan, the search over everything */
@@ -2010,7 +2113,15 @@ index c4b19f4..65f9480 100644
  	ROLE_RETRO,	/* on a ztRetrofit style's home (the DotMatrix launcher) */
  };
  
-@@ -5136,11 +5137,17 @@ static void set_scroll(struct zt_server *server, double scroll) {
+@@ -739,6 +741,7 @@ struct zt_server {
+ 	GLuint tone_tex;
+ 	bool tone_dirty;
+ 	struct wlr_idle_notifier_v1 *idle_notifier;	/* for hypridle and the like */
++	struct wlr_idle_inhibit_manager_v1 *idle_inhibit;	/* a camera that records, a video player */
+ 	uint32_t wifi_read_ms;
+ 	bool wifi_suspend;
+ 	bool wifi_suspended_by_sleep;
+@@ -5136,11 +5139,17 @@ static void set_scroll(struct zt_server *server, double scroll) {
  
  /* ---- status bar ---------------------------------------------------------- */
  
@@ -2032,7 +2143,7 @@ index c4b19f4..65f9480 100644
  	if (f) {
  		if (fscanf(f, "%d", &capacity) != 1)
  			capacity = -1;
-@@ -5149,6 +5156,44 @@ static int read_battery(void) {
+@@ -5149,6 +5158,44 @@ static int read_battery(void) {
  	return capacity;
  }
  
@@ -2077,7 +2188,7 @@ index c4b19f4..65f9480 100644
  /* A Wi-Fi interface: one the kernel calls wireless. Not every name with a w is
   * one (waydroid0, Waydroid's bridge, is always up). */
  static bool net_wireless(const char *name) {
-@@ -5204,9 +5249,12 @@ static bool cell_registered(struct zt_server *server) {
+@@ -5204,9 +5251,12 @@ static bool cell_registered(struct zt_server *server) {
  	return strcmp(server->cell_reg, "home") == 0 || strcmp(server->cell_reg, "roaming") == 0;
  }
  
@@ -2092,7 +2203,7 @@ index c4b19f4..65f9480 100644
  }
  
  #define SIGNAL_SWEEP_MS 280	/* one bar to the next */
-@@ -8301,6 +8349,39 @@ static void launch_cmd(struct zt_server *server, const char *cmd) {
+@@ -8301,6 +8351,39 @@ static void launch_cmd(struct zt_server *server, const char *cmd) {
  	launch(server, cmd);
  }
  
@@ -2132,7 +2243,7 @@ index c4b19f4..65f9480 100644
  /* Start a helper and do not wait for it: nothing here may block a frame. */
  static void run_detached(const char *program, const char *a1, const char *a2, const char *a3) {
  	/* nested, these would act on the desktop (nmcli, wpctl, systemctl reboot,
-@@ -8455,8 +8536,17 @@ static void shade_activate(struct zt_server *server, int index) {
+@@ -8455,8 +8538,17 @@ static void shade_activate(struct zt_server *server, int index) {
  		break;
  	default:
  		if (index >= 20 && index - 20 < server->n_notes) {
@@ -2152,7 +2263,7 @@ index c4b19f4..65f9480 100644
  			server->notes_dirty = true;
  			draw_shade(server);
  			damage(server);
-@@ -9897,6 +9987,9 @@ static void edit_end(struct zt_server *server) {
+@@ -9897,6 +9989,9 @@ static void edit_end(struct zt_server *server) {
  	if (server->edit >= 0 && server->edit < server->n_tiles) {
  		server->tiles[server->edit].held = false;
  	}
@@ -2162,7 +2273,31 @@ index c4b19f4..65f9480 100644
  	server->drag_touch = NULL;
  	server->moving = true;
  	animate(server, &server->edit_t, 0.0f, EDIT_MS, 0, false);
-@@ -11634,10 +11727,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
+@@ -11017,10 +11112,22 @@ static bool waydroid_keeps_screen_on(struct zt_server *server) {
+ 	return age >= 0 && age < 40;
+ }
+ 
++/* The app in front asked for the screen to stay on (idle-inhibit), as the
++ * camera does while it records. An inhibitor goes away with its client, so a
++ * crashed app holds nothing. */
++static bool shown_inhibits_idle(struct zt_server *server) {
++	if (!server->idle_inhibit || !server->shown || !server->shown->xdg_toplevel || server->locked) return false;
++	struct wlr_idle_inhibitor_v1 *inhibitor;
++	wl_list_for_each(inhibitor, &server->idle_inhibit->inhibitors, link) {
++		if (inhibitor->surface == server->shown->xdg_toplevel->base->surface) return true;
++	}
++	return false;
++}
++
+ static int idle_fired(void *data) {
+ 	struct zt_server *server = data;
+ 	if (server->screen_timeout > 0) {
+-		if (server->screen_on && waydroid_keeps_screen_on(server)) {
++		if (server->screen_on && (waydroid_keeps_screen_on(server) || shown_inhibits_idle(server))) {
+ 			/* look again soon: the screen sleeps once the app lets go */
+ 			wl_event_source_timer_update(server->idle_timer, 15000);
+ 			return 0;
+@@ -11634,10 +11741,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
  		return;
  	}
  	if (server->toast_y > 0.5f && y < TOAST_H) {
@@ -2175,7 +2310,7 @@ index c4b19f4..65f9480 100644
  		return;
  	}
  	if (server->call_over_lock && server->shown && server->shown->mapped &&
-@@ -12085,8 +12178,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
+@@ -12085,8 +12192,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
  			break;
  		}
  		if (p->dragging) {
@@ -2189,7 +2324,7 @@ index c4b19f4..65f9480 100644
  			break;
  		}
  		if (p->index >= 0) {
-@@ -12224,6 +12320,11 @@ static void touch_end(struct zt_server *server, int32_t id, uint32_t time, bool
+@@ -12224,6 +12334,11 @@ static void touch_end(struct zt_server *server, int32_t id, uint32_t time, bool
  		return;
  	}
  	switch (p->role) {
@@ -2201,3 +2336,11 @@ index c4b19f4..65f9480 100644
  	case ROLE_RETRO:
  		if (server->dm) {
  			dm_launcher_touch(server->dm, cancelled ? DM_TOUCH_CANCEL : DM_TOUCH_UP,
+@@ -15219,6 +15334,7 @@ int main(int argc, char *argv[]) {
+ 	server.home_flip_tile = -1;
+ 	modem_read(&server);
+ 	server.idle_notifier = wlr_idle_notifier_v1_create(server.wl_display);
++	server.idle_inhibit = wlr_idle_inhibit_v1_create(server.wl_display);
+ 
+ 	server.new_output.notify = server_new_output;
+ 	wl_signal_add(&server.backend->events.new_output, &server.new_output);
