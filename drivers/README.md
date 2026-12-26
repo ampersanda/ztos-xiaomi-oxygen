@@ -28,7 +28,7 @@ The build downloads about 260 MB and needs about 4 GB of free space. Restart the
 
 ## Infrared transmitter
 
-The infrared LED hangs on the data line of SPI bus 8, as in Xiaomi's kernel. `dts/msm8953-xiaomi-oxygen-ir.dtsi` adds that bus and the pack builds the kernel's `ir-spi` driver. The transmitter shows up as `/dev/lirc0` and users in the `video` group may send. `ir-ctl` from v4l-utils sends a code, for example `ir-ctl -d /dev/lirc0 -S nec:0x0408`. There is no receiver.
+The infrared LED hangs on the data line of SPI bus 8, as in Xiaomi's kernel. `dts/msm8953-xiaomi-oxygen-ir.dtsi` adds that bus and the pack builds the kernel's `ir-spi` driver. The transmitter shows up as `/dev/lirc0` and users in the `video` group may send. `ir-ctl` from v4l-utils sends a code, for example `ir-ctl -d /dev/lirc0 -S nec:0x0408`. There is no receiver. The SPI clock of this chip cannot go below 960 kHz and rests for two clock periods after each word, so `patches/0005` makes the driver draw the 38 kHz signal for that clock. The stock driver expects a clock of sixteen times the carrier and sent a 60 kHz carrier with wrong times.
 
 ## Vibration motor
 

@@ -37,6 +37,8 @@
 		clock-names = "core", "iface";
 		clocks = <&gcc GCC_BLSP2_QUP4_SPI_APPS_CLK>,
 			 <&gcc GCC_BLSP2_AHB_CLK>;
+		dmas = <&blsp2_dma 10>, <&blsp2_dma 11>;
+		dma-names = "tx", "rx";
 
 		pinctrl-names = "default", "sleep";
 		pinctrl-0 = <&spi_8_default>;
@@ -48,7 +50,8 @@
 		irled@1 {
 			compatible = "ir-spi-led";
 			reg = <1>;
-			spi-max-frequency = <1000000>;
+			/* the slowest clock this bus has: the driver draws the 38 kHz carrier with it */
+			spi-max-frequency = <960000>;
 		};
 	};
 };
