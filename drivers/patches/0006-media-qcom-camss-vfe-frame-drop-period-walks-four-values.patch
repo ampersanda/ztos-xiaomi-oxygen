@@ -1,0 +1,51 @@
+media: qcom: camss: vfe-gen1: walk the frame drop period through four values
+
+The write master starts a new frame drop pattern when the period changes, so
+the driver flips the period between 30 and 31 on every update. Two updates
+can land between two frames, for example a buffer that comes back right
+after a frame is done. The second update puts the old period back, the
+hardware sees no change and the old pattern runs on to its end. The pattern
+has one or two frames in 30, so no frame arrives for about one second.
+
+Seen on the Mi Max 2 (MSM8953, VFE 4.1) with the front camera at 24 frames
+per second. Two videos of 40 s had eleven gaps of about 1.0 s. With four
+period values, six videos of 40 s had none of them.
+
+--- a/drivers/media/platform/qcom/camss/camss-vfe-gen1.c	2026-12-27 02:01:25.934303467 +0700
++++ b/drivers/media/platform/qcom/camss/camss-vfe-gen1.c	2026-12-27 02:01:25.937915005 +0700
+@@ -12,7 +12,14 @@
+ #include "camss-vfe-gen1.h"
+ 
+ /* Max number of frame drop updates per frame */
+-#define VFE_FRAME_DROP_UPDATES 2
++/*
++ * A new frame drop pattern starts when the period changes. More than one
++ * update can land between two frames, so the period walks through four values:
++ * with two, the second update put the old period back and the old pattern ran
++ * on to its end, about one second without a frame.
++ */
++#define VFE_FRAME_DROP_UPDATES 4
++#define VFE_FRAME_DROP_PERIOD_MIN (VFE_FRAME_DROP_VAL + 2 - VFE_FRAME_DROP_UPDATES)
+ #define VFE_NEXT_SOF_MS 500
+ 
+ int vfe_gen1_halt(struct vfe_device *vfe)
+@@ -155,7 +162,7 @@
+ 	/* We need to toggle update period to be valid on next frame */
+ 	output->drop_update_idx++;
+ 	output->drop_update_idx %= VFE_FRAME_DROP_UPDATES;
+-	drop_period = VFE_FRAME_DROP_VAL + output->drop_update_idx;
++	drop_period = VFE_FRAME_DROP_PERIOD_MIN + output->drop_update_idx;
+ 
+ 	for (i = 0; i < output->wm_num; i++) {
+ 		vfe->ops_gen1->wm_set_framedrop_period(vfe, output->wm_idx[i], drop_period);
+@@ -187,8 +194,8 @@
+ 
+ 		v4l2_subdev_call(subdev, sensor, g_skip_frames, &frame_skip);
+ 		/* Max frame skip is 29 frames */
+-		if (frame_skip > VFE_FRAME_DROP_VAL - 1)
+-			frame_skip = VFE_FRAME_DROP_VAL - 1;
++		if (frame_skip > VFE_FRAME_DROP_PERIOD_MIN - 2)
++			frame_skip = VFE_FRAME_DROP_PERIOD_MIN - 2;
+ 	}
+ 
+ 	spin_lock_irqsave(&vfe->output_lock, flags);

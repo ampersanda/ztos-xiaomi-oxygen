@@ -17,6 +17,7 @@
 - Example app with the keys of a Daikin ARC480A33 remote
 - The driver pack builds and installs the hardware encoder modules and the fuel gauge module
 - The volume buttons work with the screen off while sound plays
+- Front camera video no longer stops for a second at a time. The capture driver has a new patch
 - The driver pack sets the charger mode of the touch chip while a USB cable is in and turns glove mode off
 - Open apps come back after an update of the shell or a crash. The apps start from the first screen
 - The first start asks for a new password while the phone still has the password of the image. The page is in Settings under system password
