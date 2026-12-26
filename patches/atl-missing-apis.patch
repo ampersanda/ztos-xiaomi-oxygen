@@ -1,6 +1,6 @@
 diff --color -ruN a/src/api-impl/android/graphics/ImageFormat.java b/src/api-impl/android/graphics/ImageFormat.java
 --- a/src/api-impl/android/graphics/ImageFormat.java	1970-01-01 07:00:00
-+++ b/src/api-impl/android/graphics/ImageFormat.java	2026-12-26 20:44:32
++++ b/src/api-impl/android/graphics/ImageFormat.java	2026-12-26 21:07:46
 @@ -0,0 +1,41 @@
 +package android.graphics;
 +
@@ -44,8 +44,8 @@ diff --color -ruN a/src/api-impl/android/graphics/ImageFormat.java b/src/api-imp
 +	}
 +}
 diff --color -ruN a/src/api-impl/android/media/AudioTrack.java b/src/api-impl/android/media/AudioTrack.java
---- a/src/api-impl/android/media/AudioTrack.java	2026-12-26 20:44:32
-+++ b/src/api-impl/android/media/AudioTrack.java	2026-12-26 20:44:32
+--- a/src/api-impl/android/media/AudioTrack.java	2026-12-26 21:07:46
++++ b/src/api-impl/android/media/AudioTrack.java	2026-12-26 21:07:46
 @@ -162,6 +162,14 @@
  		return playbackHeadPosition - native_getPlaybackHeadPosition();
  	}
@@ -62,8 +62,8 @@ diff --color -ruN a/src/api-impl/android/media/AudioTrack.java b/src/api-impl/an
  		this.volume = volume;
  		return 0;
 diff --color -ruN a/src/api-impl/android/os/Process.java b/src/api-impl/android/os/Process.java
---- a/src/api-impl/android/os/Process.java	2026-12-26 20:44:32
-+++ b/src/api-impl/android/os/Process.java	2026-12-26 20:44:32
+--- a/src/api-impl/android/os/Process.java	2026-12-26 21:07:46
++++ b/src/api-impl/android/os/Process.java	2026-12-26 21:07:46
 @@ -441,14 +441,18 @@
  	 * none.  If the given string consists of only numbers, it is converted
  	 * directly to a uid.
@@ -87,7 +87,7 @@ diff --color -ruN a/src/api-impl/android/os/Process.java b/src/api-impl/android/
  	 * Returns a uid for a currently running process.
 diff --color -ruN a/src/api-impl/android/telephony/cdma/CdmaCellLocation.java b/src/api-impl/android/telephony/cdma/CdmaCellLocation.java
 --- a/src/api-impl/android/telephony/cdma/CdmaCellLocation.java	1970-01-01 07:00:00
-+++ b/src/api-impl/android/telephony/cdma/CdmaCellLocation.java	2026-12-26 20:44:32
++++ b/src/api-impl/android/telephony/cdma/CdmaCellLocation.java	2026-12-26 21:07:46
 @@ -0,0 +1,18 @@
 +package android.telephony.cdma;
 +
@@ -107,9 +107,64 @@ diff --color -ruN a/src/api-impl/android/telephony/cdma/CdmaCellLocation.java b/
 +	public void setCellLocationData(int baseStationId, int baseStationLatitude, int baseStationLongitude) {}
 +	public void setCellLocationData(int baseStationId, int baseStationLatitude, int baseStationLongitude, int systemId, int networkId) {}
 +}
+diff --color -ruN a/src/api-impl/android/text/AndroidCharacter.java b/src/api-impl/android/text/AndroidCharacter.java
+--- a/src/api-impl/android/text/AndroidCharacter.java	1970-01-01 07:00:00
++++ b/src/api-impl/android/text/AndroidCharacter.java	2026-12-26 21:07:46
+@@ -0,0 +1,51 @@
++package android.text;
++
++/* Android's class calls ICU in native code. This one answers from java.lang.Character. */
++public class AndroidCharacter {
++	public static final int EAST_ASIAN_WIDTH_NEUTRAL = 0;
++	public static final int EAST_ASIAN_WIDTH_AMBIGUOUS = 1;
++	public static final int EAST_ASIAN_WIDTH_HALF_WIDTH = 2;
++	public static final int EAST_ASIAN_WIDTH_FULL_WIDTH = 3;
++	public static final int EAST_ASIAN_WIDTH_NARROW = 4;
++	public static final int EAST_ASIAN_WIDTH_WIDE = 5;
++
++	private static final String PAIRS = "()[]{}<>\u00ab\u00bb\u2039\u203a";
++
++	public static void getDirectionalities(char[] src, byte[] dest, int count) {
++		for (int i = 0; i < count; i++)
++			dest[i] = Character.getDirectionality(src[i]);
++	}
++
++	// ponytail: coarse ranges, not the Unicode table. Use ICU's data if an app lays out CJK with this.
++	public static int getEastAsianWidth(char c) {
++		if (c >= 0x20 && c < 0x7f)
++			return EAST_ASIAN_WIDTH_NARROW;
++		if (c >= 0xff01 && c <= 0xff60)
++			return EAST_ASIAN_WIDTH_FULL_WIDTH;
++		if (c >= 0xff61 && c <= 0xffdc)
++			return EAST_ASIAN_WIDTH_HALF_WIDTH;
++		if ((c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff))
++			return EAST_ASIAN_WIDTH_WIDE;
++		return EAST_ASIAN_WIDTH_NEUTRAL;
++	}
++
++	public static void getEastAsianWidths(char[] src, int start, int count, byte[] dest) {
++		for (int i = 0; i < count; i++)
++			dest[i] = (byte)getEastAsianWidth(src[start + i]);
++	}
++
++	public static char getMirror(char ch) {
++		int i = PAIRS.indexOf(ch);
++		return i < 0 ? ch : PAIRS.charAt(i ^ 1);
++	}
++
++	public static boolean mirror(char[] text, int start, int count) {
++		boolean changed = false;
++		for (int i = start; i < start + count; i++) {
++			char m = getMirror(text[i]);
++			changed |= m != text[i];
++			text[i] = m;
++		}
++		return changed;
++	}
++}
 diff --color -ruN a/src/api-impl/android/text/TextUtils.java b/src/api-impl/android/text/TextUtils.java
---- a/src/api-impl/android/text/TextUtils.java	2026-12-26 20:44:32
-+++ b/src/api-impl/android/text/TextUtils.java	2026-12-26 20:44:32
+--- a/src/api-impl/android/text/TextUtils.java	2026-12-26 21:07:46
++++ b/src/api-impl/android/text/TextUtils.java	2026-12-26 21:07:46
 @@ -453,4 +453,23 @@
  			throw new UnsupportedOperationException();
  		}
@@ -135,8 +190,8 @@ diff --color -ruN a/src/api-impl/android/text/TextUtils.java b/src/api-impl/andr
 +	}
  }
 diff --color -ruN a/src/api-impl/android/view/ViewConfiguration.java b/src/api-impl/android/view/ViewConfiguration.java
---- a/src/api-impl/android/view/ViewConfiguration.java	2026-12-26 20:44:32
-+++ b/src/api-impl/android/view/ViewConfiguration.java	2026-12-26 20:44:32
+--- a/src/api-impl/android/view/ViewConfiguration.java	2026-12-26 21:07:46
++++ b/src/api-impl/android/view/ViewConfiguration.java	2026-12-26 21:07:46
 @@ -2,84 +2,58 @@
  
  import android.content.Context;
