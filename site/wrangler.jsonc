@@ -1,0 +1,6 @@
+{
+	"name": "ztos-oxygen-site",
+	"compatibility_date": "2026-12-26",
+	"assets": { "directory": "./public" },
+	"routes": [{ "pattern": "ztos.ampersanda.dev", "custom_domain": true }]
+}

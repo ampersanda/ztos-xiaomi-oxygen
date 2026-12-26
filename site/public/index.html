@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ztOS on the Xiaomi Mi Max 2</title>
+<meta name="description" content="An experimental port of ztOS to the Xiaomi Mi Max 2. See what works, what was fixed and how to build the image.">
+<meta property="og:title" content="ztOS on the Xiaomi Mi Max 2">
+<meta property="og:description" content="An experimental port of ztOS to the Xiaomi Mi Max 2. See what works, what was fixed and how to build the image.">
+<meta property="og:image" content="https://ztos.ampersanda.dev/img/start.png">
+<meta property="og:url" content="https://ztos.ampersanda.dev/">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230050ef'/%3E%3Cpath d='M7 10l18-4v8L7 18zM7 22l18-4v8L7 26z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+:root { --accent: #0050ef; --dim: #9a9a9a; --line: #2b2b2b; --u: 104px; --gap: 10px; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+	margin: 0; background: #000; color: #fff;
+	font-family: "Segoe WP", "Segoe UI", Selawik, "Open Sans", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+	font-weight: 400; line-height: 1.45; -webkit-font-smoothing: antialiased;
+	padding: 34px 0 72px;
+}
+a { color: inherit; }
+a:focus-visible, button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 22px; }
+
+/* status bar */
+.status {
+	position: fixed; top: 0; left: 0; right: 0; height: 34px; z-index: 5; background: #000;
+	display: flex; align-items: center; justify-content: space-between; padding: 0 22px;
+	font-size: 15px; color: #fff;
+}
+.status svg { height: 15px; width: auto; display: block; fill: #fff; }
+.status .left, .status .right { display: flex; gap: 12px; align-items: center; }
+
+/* headings, the way the phone writes them */
+.small-title { font-size: 15px; font-weight: 600; letter-spacing: .02em; margin: 26px 0 0; }
+h1 { font-weight: 200; font-size: clamp(44px, 9vw, 92px); line-height: 1; margin: 2px 0 18px -4px; letter-spacing: -.02em; }
+h2 { font-weight: 200; font-size: clamp(38px, 6vw, 60px); line-height: 1.05; margin: 84px 0 22px -2px; letter-spacing: -.01em; }
+.lead { font-size: 20px; font-weight: 300; max-width: 46ch; margin: 0 0 34px; color: #e6e6e6; }
+
+/* tiles */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, var(--u)); grid-auto-rows: var(--u); grid-auto-flow: dense; gap: var(--gap); }
+.tile {
+	position: relative; overflow: hidden; background: var(--accent); color: #fff; text-decoration: none;
+	grid-column: span 2; grid-row: span 2; display: block;
+	transition: transform .12s ease-out;
+}
+.tile.wide { grid-column: span 4; }
+.tile.small { grid-column: span 1; grid-row: span 1; }
+.tile.tall { grid-row: span 4; }
+a.tile:hover { transform: perspective(700px) rotateX(3deg) scale(.985); }
+a.tile:active { transform: perspective(700px) rotateX(6deg) scale(.96); }
+.tile .name { position: absolute; left: 12px; bottom: 8px; right: 12px; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .glyph { position: absolute; inset: 0 0 18px 0; display: grid; place-items: center; }
+.tile .glyph svg { width: 44%; max-width: 86px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: square; }
+.tile.small .glyph { inset: 0; }
+.tile.small .glyph svg { width: 50%; }
+.tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.tile.photo .name { background: linear-gradient(transparent, rgba(0,0,0,.75)); left: 0; right: 0; bottom: 0; padding: 26px 12px 8px; }
+
+/* a live tile: the number, then what it was */
+.face { position: absolute; inset: 0; padding: 10px 12px 30px; display: flex; flex-direction: column; justify-content: center; }
+.face .num { font-weight: 200; font-size: 56px; line-height: 1; letter-spacing: -.02em; }
+.face .num small { font-size: 22px; font-weight: 300; margin-left: 4px; letter-spacing: 0; }
+.face .what { font-size: 15px; margin-top: 6px; }
+.face.back { background: #0041c4; transform: translateY(100%); }
+.face.back .num { font-size: 40px; }
+@keyframes up { 0%, 42% { transform: translateY(0); } 50%, 92% { transform: translateY(-100%); } 100% { transform: translateY(0); } }
+@keyframes in { 0%, 42% { transform: translateY(100%); } 50%, 92% { transform: translateY(0); } 100% { transform: translateY(100%); } }
+.live .front { animation: up 9s cubic-bezier(.2,.8,.2,1) infinite; animation-delay: var(--d, 0s); }
+.live .back { animation: in 9s cubic-bezier(.2,.8,.2,1) infinite; animation-delay: var(--d, 0s); }
+@media (prefers-reduced-motion: reduce) {
+	html { scroll-behavior: auto; }
+	.live .front, .live .back { animation: none; }
+	.face.back { display: none; }
+	.tile { transition: none; }
+}
+.more { display: flex; justify-content: flex-end; margin-top: 18px; }
+.hero { display: grid; grid-template-columns: calc(6 * var(--u) + 5 * var(--gap)) 1fr; gap: 64px; align-items: start; }
+.hero > * { min-width: 0; }
+.phone { margin: 0; justify-self: center; text-align: center; }
+.phone img { display: block; width: 300px; height: auto; border: 10px solid #1a1a1a; border-radius: 26px; background: #000; }
+.phone figcaption { color: var(--dim); font-size: 14px; margin-top: 10px; }
+@media (max-width: 1040px) { .hero { grid-template-columns: 1fr; } .phone { justify-self: start; } .tiles { max-width: calc(6 * var(--u) + 5 * var(--gap)); } }
+.round { width: 44px; height: 44px; border: 2.5px solid #fff; border-radius: 50%; display: grid; place-items: center; text-decoration: none; }
+.round svg { width: 22px; stroke: #fff; fill: none; stroke-width: 2.6; }
+
+/* lists */
+.list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 6px 34px; }
+.list li { display: grid; grid-template-columns: 62px 1fr; gap: 14px; align-items: start; padding: 9px 0; }
+.list .sq { width: 62px; height: 62px; background: var(--accent); display: grid; place-items: center; font-size: 19px; font-weight: 300; text-decoration: none; }
+.list .sq.grey { background: #3a3a3a; }
+.list .t { font-size: 24px; font-weight: 300; line-height: 1.15; }
+.list .s { color: var(--dim); font-size: 15px; margin-top: 3px; }
+.list .s b { color: #fff; font-weight: 400; }
+
+.works { list-style: none; margin: 0; padding: 0; columns: 2 330px; column-gap: 34px; }
+.works li { break-inside: avoid; padding: 10px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 14px 1fr; gap: 12px; }
+.works i { width: 14px; height: 14px; margin-top: 6px; background: var(--accent); }
+.works i.part { background: linear-gradient(135deg, var(--accent) 50%, #3a3a3a 50%); }
+.works i.no { background: #3a3a3a; }
+.works .t { font-size: 19px; }
+.works .s { color: var(--dim); font-size: 15px; }
+.key { color: var(--dim); font-size: 14px; display: flex; gap: 20px; flex-wrap: wrap; margin: 0 0 14px; }
+.key span { display: inline-flex; gap: 8px; align-items: center; }
+.key i { width: 12px; height: 12px; display: inline-block; background: var(--accent); }
+.key i.part { background: linear-gradient(135deg, var(--accent) 50%, #3a3a3a 50%); }
+.key i.no { background: #3a3a3a; }
+
+/* the message box */
+.box { background: #1f1f1f; padding: 22px 24px 24px; max-width: 760px; }
+.box h3 { font-weight: 300; font-size: 26px; margin: 0 0 8px; }
+.box p { margin: 0 0 10px; color: #dedede; }
+.btns { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+.btn { border: 2.5px solid #fff; padding: 7px 18px 8px; text-decoration: none; font-size: 16px; min-width: 150px; text-align: center; }
+.btn:hover { background: #fff; color: #000; }
+.btn.fill { background: var(--accent); border-color: var(--accent); }
+.btn.fill:hover { background: #fff; border-color: #fff; color: #000; }
+
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; max-width: 900px; }
+.shots figure { margin: 0; }
+.shots img { width: 100%; height: auto; display: block; border: 1px solid var(--line); }
+.shots figcaption { color: var(--dim); font-size: 14px; margin-top: 6px; }
+
+footer { margin-top: 90px; color: var(--dim); font-size: 14px; max-width: 70ch; }
+footer a { color: #fff; }
+
+/* the three keys under the screen */
+.keys {
+	position: fixed; left: 0; right: 0; bottom: 0; height: 52px; background: #000; z-index: 5;
+	display: flex; justify-content: space-around; align-items: center; max-width: 520px; margin: 0 auto;
+}
+.keysbg { position: fixed; left: 0; right: 0; bottom: 0; height: 52px; background: #000; z-index: 4; }
+.keys a, .keys button { background: none; border: 0; padding: 10px 26px; cursor: pointer; color: #fff; display: grid; place-items: center; }
+.keys svg { height: 22px; width: auto; fill: none; stroke: #fff; stroke-width: 2.4; }
+.keys .logo svg { fill: #fff; stroke: none; height: 24px; }
+
+@media (max-width: 520px) {
+	:root { --u: calc((100vw - 44px - 3 * var(--gap)) / 4); }
+	.phone img { width: min(300px, 70vw); }
+	.tiles { grid-template-columns: repeat(4, var(--u)); max-width: none; }
+	.face .num { font-size: 44px; }
+	.face.back .num { font-size: 32px; }
+	.list { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<div class="status" aria-hidden="true">
+	<div class="left">
+		<svg viewBox="0 0 26 16"><rect x="0" y="12" width="4" height="4"/><rect x="5.5" y="9" width="4" height="7"/><rect x="11" y="6" width="4" height="10"/><rect x="16.5" y="3" width="4" height="13" opacity=".35"/><rect x="22" y="0" width="4" height="16" opacity=".35"/></svg>
+		<svg viewBox="0 0 20 16"><path d="M10 16l-2.6-3.2a4 4 0 0 1 5.2 0zM4.4 9.2a8.6 8.6 0 0 1 11.2 0l-1.6 2a6 6 0 0 0-8 0zM1 5a13.6 13.6 0 0 1 18 0l-1.6 2a11 11 0 0 0-14.800 0z"/></svg>
+	</div>
+	<div class="right">
+		<svg viewBox="0 0 30 16"><path d="M0 2h26v12H0zM2 4v8h22V4z" fill-rule="evenodd"/><rect x="27" y="5" width="3" height="6"/><rect x="3.500" y="5.500" width="12" height="5"/></svg>
+		<span id="clock">9:41</span>
+	</div>
+</div>
+
+<main class="wrap" id="top">
+	<p class="small-title">ZTOS FOR XIAOMI OXYGEN</p>
+	<h1>mi max 2</h1>
+	<p class="lead">An experimental port of ztOS to the Xiaomi Mi Max 2. ztOS is Arch Linux ARM with a phone interface that looks like Windows Phone 8.1. The numbers on the tiles were measured on one phone.</p>
+
+	<div class="hero">
+	<div>
+	<div class="tiles">
+		<div class="tile wide live" style="--d:0s">
+			<div class="face front"><div class="num">24<small>fps</small></div><div class="what">video recording at 720x960</div></div>
+			<div class="face back"><div class="num">was 11<small>fps</small></div><div class="what">before the video path was rewritten</div></div>
+			<span class="name">Camera</span>
+		</div>
+		<div class="tile live" style="--d:1.5s">
+			<div class="face front"><div class="num">22<small>s</small></div><div class="what">startup</div></div>
+			<div class="face back"><div class="num">was 62<small>s</small></div><div class="what">waited for an absent SIM</div></div>
+			<span class="name">Startup</span>
+		</div>
+		<div class="tile live" style="--d:3s">
+			<div class="face front"><div class="num">1.7<small>s</small></div><div class="what">to save a 12 MP photo</div></div>
+			<div class="face back"><div class="num">was 15<small>s</small></div><div class="what">PNG before and JPEG now</div></div>
+			<span class="name">Photos</span>
+		</div>
+		<div class="tile live" style="--d:4.5s">
+			<div class="face front"><div class="num">12<small>s</small></div><div class="what">to open WhatsApp again</div></div>
+			<div class="face back"><div class="num">was 33<small>s</small></div><div class="what">compiled code is reused now</div></div>
+			<span class="name">Android apps</span>
+		</div>
+		<a class="tile small" href="#fixes" aria-label="Fixes">
+			<span class="glyph"><svg viewBox="0 0 48 48"><path d="M8 25l11 11L41 13"/></svg></span>
+		</a>
+		<a class="tile small" href="#works" aria-label="What works">
+			<span class="glyph"><svg viewBox="0 0 48 48"><path d="M8 12h32M8 24h32M8 36h32"/></svg></span>
+		</a>
+		<a class="tile small" href="#get" aria-label="Build and flash">
+			<span class="glyph"><svg viewBox="0 0 48 48"><path d="M24 6v26M13 22l11 11 11-11M8 42h32"/></svg></span>
+		</a>
+		<a class="tile small" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues" rel="noopener" aria-label="Open issues on GitHub">
+			<span class="glyph"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17"/><path d="M24 13v14M24 33v2"/></svg></span>
+		</a>
+		<div class="tile wide live" style="--d:6s">
+			<div class="face front"><div class="num">2 to 3<small>%</small></div><div class="what">late frames while swiping</div></div>
+			<div class="face back"><div class="num">was 13<small>%</small></div><div class="what">measured on Start and the app list</div></div>
+			<span class="name">Smoothness</span>
+		</div>
+		<div class="tile live" style="--d:7.5s">
+			<div class="face front"><div class="num">17<small>fps</small></div><div class="what">WebGL in Brave</div></div>
+			<div class="face back"><div class="num">was 6<small>fps</small></div><div class="what">drawn without the GPU</div></div>
+			<span class="name">Browsers</span>
+		</div>
+		<div class="tile live" style="--d:2.2s">
+			<div class="face front"><div class="num">2<small>ms</small></div><div class="what">to read the battery level</div></div>
+			<div class="face back"><div class="num">was 628<small>ms</small></div><div class="what">every reader waited in one line</div></div>
+			<span class="name">Battery</span>
+		</div>
+		<a class="tile" href="https://github.com/ampersanda/ztos-xiaomi-oxygen" rel="noopener">
+			<span class="glyph"><svg viewBox="0 0 48 48"><path d="M17 14L7 24l10 10M31 14l10 10-10 10M27 9l-6 30"/></svg></span>
+			<span class="name">Source on GitHub</span>
+		</a>
+		<a class="tile" href="https://ztos.online" rel="noopener">
+			<span class="glyph"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17"/><path d="M7 24h34M24 7c-9 9-9 25 0 34M24 7c9 9 9 25 0 34"/></svg></span>
+			<span class="name">ztos.online</span>
+		</a>
+	</div>
+	<div class="more"><a class="round" href="#fixes" aria-label="Go to the fixes"><svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a></div>
+	</div>
+	<figure class="phone">
+		<img src="img/ztos.gif" alt="Start and the app list moving on the phone" width="300" height="534">
+		<figcaption>Recorded on the phone</figcaption>
+	</figure>
+	</div>
+
+	<h2 id="fixes">fixes</h2>
+	<ul class="list">
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16" rel="noopener">#16</a><div><div class="t">Video at 24 frames per second</div><div class="s">Was <b>11</b>. Frames reach the encoder from ordinary memory and the idle cores turn and convert them.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/5" rel="noopener">#5</a><div><div class="t">Startup in 22 seconds</div><div class="s">Was <b>62 s</b>. Empty SIM slots are no longer waited for. A check with a SIM in the phone is still open.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/18" rel="noopener">#18</a><div><div class="t">A photo is saved in 1.7 seconds</div><div class="s">Was <b>15 s</b>. 12 MP photos are written as JPEG.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/20" rel="noopener">#20</a><div><div class="t">Rear photos are bright indoors</div><div class="s">Photos were too dark. Exposure now follows the line time of each sensor mode.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/14" rel="noopener">#14</a><div><div class="t">Android apps open faster</div><div class="s">WhatsApp opens again in <b>12 s</b>, was 33 s. Apps are compiled once and the result is reused.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17" rel="noopener">#17</a><div><div class="t">Chrome and Brave use the GPU</div><div class="s">A WebGL test page runs at <b>17 fps</b>, was 6 fps. One environment setting turns GPU drawing on.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/23" rel="noopener">#23</a><div><div class="t">The battery level answers at once</div><div class="s">The slowest read took <b>628 ms</b> and takes 2 ms now. The patched driver loads as a module.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/15" rel="noopener">#15</a><div><div class="t">Swiping stays smooth</div><div class="s"><b>2 to 3%</b> late frames, was 13%. Measured on Start and the app list.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/9" rel="noopener">#9</a><div><div class="t">Waydroid no longer freezes the phone</div><div class="s">Late frames during the first setup fell from as much as <b>39%</b> to 8%. Android gets the processor time the shell does not need.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/7" rel="noopener">#7</a><div><div class="t">Less memory in use when idle</div><div class="s"><b>696 MB</b>, was 937 MB. The hidden camera app used 37% of a core and uses none now.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/11" rel="noopener">#11</a><div><div class="t">Cameras and flashlight</div><div class="s">Rear 12 MP with autofocus, front 5 MP and the flash work with the driver pack.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/10" rel="noopener">#10</a><div><div class="t">Speaker and earpiece</div><div class="s">Sound works with the driver pack.</div></div></li>
+		<li><a class="sq grey" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues?q=is%3Aissue+is%3Aclosed" rel="noopener" aria-label="All closed issues"><svg viewBox="0 0 24 24" width="24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a><div><div class="t">All closed issues</div><div class="s">Each one has the cause and the measurement.</div></div></li>
+	</ul>
+
+	<h2 id="works">what works</h2>
+	<p class="key"><span><i></i> works</span><span><i class="part"></i> works in part</span><span><i class="no"></i> not tested or missing</span></p>
+	<ul class="works">
+		<li><i></i><div><div class="t">Screen, touch, battery and charging</div></div></li>
+		<li><i></i><div><div class="t">Wi-Fi</div></div></li>
+		<li><i></i><div><div class="t">Speaker and microphone</div><div class="s">The speaker needs the driver pack</div></div></li>
+		<li><i></i><div><div class="t">Rear camera, 12 MP with autofocus</div><div class="s">With the driver pack</div></div></li>
+		<li><i class="part"></i><div><div class="t">Front camera, 5 MP</div><div class="s">Photos work. Video sometimes stops for a second</div></div></li>
+		<li><i></i><div><div class="t">Video recording</div><div class="s">MP4 with sound, 720x960 at 24 frames per second</div></div></li>
+		<li><i></i><div><div class="t">Flashlight and vibration</div><div class="s">With the driver pack</div></div></li>
+		<li><i class="part"></i><div><div class="t">Bluetooth</div><div class="s">Finds devices. Pairing was not tested</div></div></li>
+		<li><i class="no"></i><div><div class="t">Calls, SMS, mobile data and headphones</div><div class="s">Not tested</div></div></li>
+		<li><i class="part"></i><div><div class="t">Android apps with ATL</div><div class="s">F-Droid and WhatsApp open. Some apps stop on missing Android calls</div></div></li>
+		<li><i></i><div><div class="t">Android in Waydroid</div><div class="s">Boots with the settings in the repo</div></div></li>
+		<li><i></i><div><div class="t">Flutter apps</div><div class="s">Also with ClojureDart</div></div></li>
+		<li><i></i><div><div class="t">Chrome and Brave</div><div class="s">With GPU drawing</div></div></li>
+		<li><i class="no"></i><div><div class="t">Battery use with the screen off</div><div class="s">Not measured. The phone only reaches light sleep</div></div></li>
+	</ul>
+
+	<h2 id="screens">on the phone</h2>
+	<div class="shots">
+		<figure><img src="img/start.png" alt="Start screen with tiles" width="540" height="960" loading="lazy"><figcaption>Start</figcaption></figure>
+		<figure><img src="img/settings.png" alt="Settings app" width="540" height="960" loading="lazy"><figcaption>Settings</figcaption></figure>
+		<figure><img src="img/fdroid.png" alt="F-Droid running on ztOS" width="540" height="960" loading="lazy"><figcaption>F-Droid in ATL</figcaption></figure>
+		<figure><img src="img/waydroid.png" alt="Android home screen in Waydroid" width="540" height="960" loading="lazy"><figcaption>Android in Waydroid</figcaption></figure>
+	</div>
+
+	<h2 id="get">build and flash</h2>
+	<div class="box">
+		<h3>This port is experimental</h3>
+		<p>Do not install ztOS on a phone you need every day. Parts of the phone do not work yet and you may have to flash the phone again.</p>
+		<p>Flashing erases everything on the phone. Back up your files and all partitions first. The bootloader must be unlocked. You do this at your own risk.</p>
+		<div class="btns">
+			<a class="btn fill" href="https://github.com/ampersanda/ztos-xiaomi-oxygen#build" rel="noopener">read the guide</a>
+			<a class="btn" href="flash/">flash from the browser</a>
+			<a class="btn" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues" rel="noopener">open issues</a>
+		</div>
+	</div>
+
+	<h2 id="mirror">on the mac</h2>
+	<div class="box">
+		<h3>ztOS Mirror</h3>
+		<p>A free Mac app that shows the phone's screen in a window, over the USB cable. Click and drag to touch, record to a video, take screenshots.</p>
+		<p>For macOS 13 or later. The phone needs <code>wayvnc</code>. Experimental, as the port is.</p>
+		<div class="btns">
+			<a class="btn fill" href="https://github.com/ampersanda/ztos-mirror/releases/latest/download/ztOS-Mirror.dmg" rel="noopener">download for mac</a>
+			<a class="btn" href="https://github.com/ampersanda/ztos-mirror" rel="noopener">source</a>
+		</div>
+	</div>
+
+	<footer>
+		<p>ztOS is made by its own authors. See <a href="https://ztos.online" rel="noopener">ztos.online</a>. This page covers the Mi Max 2 port by <a href="https://ampersanda.dev" rel="noopener">ampersanda</a>. The port is not connected to Xiaomi or Microsoft.</p>
+		<p>Measured on one phone in December 2026.</p>
+	</footer>
+</main>
+
+<div class="keysbg" aria-hidden="true"></div>
+<nav class="keys" aria-label="Phone keys">
+	<button type="button" onclick="history.back()" aria-label="Back"><svg viewBox="0 0 28 22"><path d="M27 11H3M11 3l-8 8 8 8"/></svg></button>
+	<a class="logo" href="#top" aria-label="Back to the top"><svg viewBox="0 0 30 24"><path d="M1 5L25 1 1 20zM29 4v19L5 23z"/></svg></a>
+	<a href="https://github.com/ampersanda/ztos-xiaomi-oxygen/search" rel="noopener" aria-label="Search the repo"><svg viewBox="0 0 24 24"><circle cx="14.500" cy="9.500" r="7"/><path d="M9.500 14.500L2 22"/></svg></a>
+</nav>
+
+<script>
+(function () {
+	var c = document.getElementById('clock');
+	function tick() { var d = new Date(); c.textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
+	tick(); setInterval(tick, 20000);
+})();
+</script>
+</body>
+</html>

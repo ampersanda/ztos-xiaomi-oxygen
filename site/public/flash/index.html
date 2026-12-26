@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flash ztOS from the browser</title>
+<meta name="description" content="Write ztOS to a supported phone over USB from Chrome or Edge. Experimental. It erases the phone and you do it at your own risk.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230050ef'/%3E%3Cpath d='M7 10l18-4v8L7 18zM7 22l18-4v8L7 26z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/* the same look as ../index.html, only what this page uses */
+:root { --accent: #0050ef; --dim: #9a9a9a; --line: #2b2b2b; }
+* { box-sizing: border-box; }
+body {
+	margin: 0; background: #000; color: #fff;
+	font-family: "Segoe WP", "Segoe UI", Selawik, "Open Sans", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+	font-weight: 400; line-height: 1.45; -webkit-font-smoothing: antialiased;
+	padding: 34px 0 72px;
+}
+a { color: inherit; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 22px; }
+.status {
+	position: fixed; top: 0; left: 0; right: 0; height: 34px; z-index: 5; background: #000;
+	display: flex; align-items: center; justify-content: flex-end; padding: 0 22px; font-size: 15px;
+}
+.small-title { font-size: 15px; font-weight: 600; letter-spacing: .02em; margin: 26px 0 0; }
+h1 { font-weight: 200; font-size: clamp(44px, 9vw, 92px); line-height: 1; margin: 2px 0 18px -4px; letter-spacing: -.02em; }
+h2 { font-weight: 200; font-size: clamp(34px, 6vw, 48px); line-height: 1.05; margin: 56px 0 18px -2px; letter-spacing: -.01em; }
+.lead { font-size: 20px; font-weight: 300; max-width: 46ch; margin: 0 0 30px; color: #e6e6e6; }
+.box { background: #1f1f1f; padding: 22px 24px 24px; }
+.box h3 { font-weight: 300; font-size: 26px; margin: 0 0 8px; }
+.box p { margin: 0 0 10px; color: #dedede; }
+.box.warn { border-left: 6px solid #e51400; }
+.btn {
+	border: 2.5px solid #fff; padding: 7px 18px 8px; font: inherit; font-size: 16px; min-width: 150px; text-align: center;
+	background: none; color: #fff; cursor: pointer;
+}
+.btn:hover:not(:disabled) { background: #fff; color: #000; }
+.btn.fill { background: var(--accent); border-color: var(--accent); }
+.btn:disabled { opacity: .4; cursor: default; }
+.steps { list-style: none; margin: 0; padding: 0; counter-reset: n; }
+.steps > li { counter-increment: n; display: grid; grid-template-columns: 62px 1fr; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.steps > li::before { content: counter(n); width: 62px; height: 62px; background: var(--accent); display: grid; place-items: center; font-size: 26px; font-weight: 300; }
+.steps .t { font-size: 24px; font-weight: 300; line-height: 1.15; }
+.steps .s { color: var(--dim); font-size: 15px; margin: 3px 0 10px; }
+label.file { display: block; margin: 8px 0; font-size: 15px; }
+label.file span { display: block; color: var(--dim); }
+input[type=file], input[type=text] { font: inherit; font-size: 15px; color: #fff; }
+input[type=text] { background: #fff; color: #000; border: 0; padding: 8px 10px; width: 160px; margin: 0 10px 10px 0; }
+#log { font-family: ui-monospace, Consolas, monospace; font-size: 14px; white-space: pre-wrap; color: #dedede; margin: 14px 0 0; min-height: 1.4em; }
+progress { width: 100%; height: 6px; margin-top: 12px; accent-color: var(--accent); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); font-weight: 400; }
+th { color: var(--dim); }
+footer { margin-top: 60px; color: var(--dim); font-size: 14px; }
+footer a { color: #fff; }
+.keys { position: fixed; left: 0; right: 0; bottom: 0; height: 52px; background: #000; z-index: 5; display: flex; justify-content: center; align-items: center; }
+.keys a { padding: 10px 26px; display: grid; place-items: center; }
+.keys svg { height: 24px; fill: #fff; }
+</style>
+</head>
+<body>
+
+<div class="status" aria-hidden="true"><span id="clock">9:41</span></div>
+
+<main class="wrap">
+	<p class="small-title">ZTOS</p>
+	<h1>flash</h1>
+	<p class="lead">Write ztOS to a supported phone over USB, from this page. Nothing is uploaded: the images go from your computer straight to the phone.</p>
+
+	<div class="box warn" role="alert">
+		<h3>You do this at your own risk</h3>
+		<p>The ports are experimental. Do not install ztOS on a phone you need every day.</p>
+		<p><strong>Flashing erases everything on the phone.</strong> Back up your files and all partitions first. The bootloader must be unlocked.</p>
+		<p>This page was tested against a pretend phone only. No real phone was flashed from the browser yet. The script in the repo, <code>flash.sh</code>, was used on a real one.</p>
+	</div>
+
+	<div class="box" id="nousb" hidden style="margin-top:16px">
+		<h3>This browser cannot do it</h3>
+		<p>Flashing from a page needs WebUSB. Use Chrome or Edge on a computer, or Chrome on Android. Safari and Firefox do not have it. Or use <code>flash.sh</code> from the repo.</p>
+	</div>
+
+	<h2>steps</h2>
+	<ol class="steps">
+		<li><div>
+			<div class="t">Put the phone in fastboot</div>
+			<div class="s">Turn it off. Hold volume down and power until the fastboot screen shows. Plug it into this computer. On Windows the phone needs a fastboot (WinUSB) driver.</div>
+			<button class="btn fill" id="connect" type="button">connect</button>
+			<div class="s" id="phone" style="margin-top:10px"></div>
+		</div></li>
+		<li><div>
+			<div class="t">Choose the images</div>
+			<div class="s">They are in <code>out/</code> after the build in the guide.</div>
+			<div id="files"><span class="s">Connect a phone first.</span></div>
+		</div></li>
+		<li><div>
+			<div class="t">Erase and flash</div>
+			<div class="s">Type <b>erase</b> to go on. Keep the cable in and this tab open until it says done.</div>
+			<input type="text" id="sure" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Type erase to go on">
+			<button class="btn fill" id="go" type="button" disabled>flash</button>
+			<progress id="bar" value="0" max="1" hidden></progress>
+			<div id="log" aria-live="polite"></div>
+		</div></li>
+	</ol>
+
+	<h2>phones</h2>
+	<table>
+		<thead><tr><th>Phone</th><th>Fastboot name</th><th>What is written</th></tr></thead>
+		<tbody id="phones"></tbody>
+	</table>
+
+	<footer>
+		<p><a href="../">Back to the port</a>. <a href="https://github.com/ampersanda/ztos-xiaomi-oxygen#build" rel="noopener">Build guide</a>. The USB part is <a href="https://github.com/kdrag0n/fastboot.js" rel="noopener">fastboot.js</a> by Danny Lin, MIT licence.</p>
+	</footer>
+</main>
+
+<nav class="keys" aria-label="Phone keys">
+	<a href="../" aria-label="Back to the port"><svg viewBox="0 0 30 24"><path d="M1 5L25 1 1 20zM29 4v19L5 23z"/></svg></a>
+</nav>
+
+<script type="module">
+import { FastbootDevice } from "./fastboot.min.mjs";
+
+// One entry for each phone, by the name its fastboot gives for `getvar product`.
+// steps: partition, file, and the first bytes that file must start with, in the order they are written.
+const SPARSE = [0x3a, 0xff, 0x26, 0xed], BOOTIMG = [..."ANDROID!"].map(c => c.charCodeAt(0));
+const PHONES = {
+	oxygen: { name: "Xiaomi Mi Max 2", steps: [["userdata", "rootfs.img", SPARSE], ["boot", "lk2nd.img", BOOTIMG]] },
+};
+// flash.sh sends at most 256 MB at a time (fastboot -S 256M); so does this page, whatever the phone offers
+const MAX_CHUNK = 256 << 20;
+
+const $ = id => document.getElementById(id);
+const log = s => { $("log").textContent = s; };
+let device, phone;
+
+$("phones").innerHTML = Object.entries(PHONES).map(([product, p]) =>
+	`<tr><td>${p.name}</td><td><code>${product}</code></td><td>${p.steps.map(s => `${s[1]} to ${s[0]}`).join(", ")}</td></tr>`).join("");
+
+if (!navigator.usb) {
+	$("nousb").hidden = false;
+	$("connect").disabled = true;
+}
+
+function ready() {
+	const picked = phone && [...document.querySelectorAll("#files input")].every(i => i.files.length === 1);
+	$("go").disabled = !(picked && $("sure").value.trim() === "erase");
+}
+$("sure").addEventListener("input", ready);
+
+$("connect").addEventListener("click", async () => {
+	phone = null;
+	ready();
+	try {
+		device = new FastbootDevice();
+		await device.connect();
+		const product = await device.getVariable("product");
+		const unlocked = await device.getVariable("unlocked").catch(() => null);
+		if (!Object.hasOwn(PHONES, product)) {
+			$("phone").textContent = `This phone says it is "${product}". There is no port for it here, so nothing will be written.`;
+			return;
+		}
+		if (unlocked === "no") {
+			$("phone").textContent = `${PHONES[product].name} found, but its bootloader is locked. Unlock it first.`;
+			return;
+		}
+		phone = PHONES[product];
+		$("phone").textContent = `${phone.name} found.`;
+		$("files").innerHTML = phone.steps.map((s, i) =>
+			`<label class="file"><span>${s[1]}, written to ${s[0]}</span><input type="file" data-step="${i}" accept=".img"></label>`).join("");
+		document.querySelectorAll("#files input").forEach(i => i.addEventListener("change", ready));
+	} catch (e) {
+		$("phone").textContent = `No phone connected: ${e.message}`;
+	}
+});
+
+async function startsWith(file, bytes) {
+	const head = new Uint8Array(await file.slice(0, bytes.length).arrayBuffer());
+	return bytes.every((b, i) => head[i] === b);
+}
+
+$("go").addEventListener("click", async () => {
+	const inputs = [...document.querySelectorAll("#files input")];
+	$("go").disabled = $("connect").disabled = true;
+	$("bar").hidden = false;
+	let began = false;
+	try {
+		// every file is looked at before anything is written
+		for (const [i, [, name, magic]] of phone.steps.entries()) {
+			if (!await startsWith(inputs[i].files[0], magic)) throw new Error(`The file chosen for ${name} is not that kind of image.`);
+		}
+		const offered = device._getDownloadSize.bind(device);
+		device._getDownloadSize = async () => Math.min(await offered(), MAX_CHUNK);
+		began = true;
+		for (const [i, [partition, name]] of phone.steps.entries()) {
+			await device.flashBlob(partition, inputs[i].files[0], p => {
+				$("bar").value = (i + p) / phone.steps.length;
+				log(`Writing ${name} to ${partition}: ${Math.round(p * 100)}%`);
+			});
+		}
+		$("bar").value = 1;
+		log("Done. The phone restarts into ztOS.");
+		await device.reboot();
+	} catch (e) {
+		log(`Stopped: ${e.message}\n` + (began ? "Writing had begun, so the phone may not start. Put it in fastboot again and flash once more, here or with flash.sh."
+			: "Nothing was written."));
+		$("connect").disabled = false;
+	}
+});
+
+const clock = $("clock");
+const tick = () => { const d = new Date(); clock.textContent = d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0"); };
+tick(); setInterval(tick, 20000);
+</script>
+</body>
+</html>
