@@ -15,6 +15,30 @@ index fbdb85f..4ab0692 100644
  	char *argv[] = { "/usr/bin/sudo", "-n", RECOVER, "microg", NULL };
  	if (spawn(argv, NULL, 0, true, identity_done, NULL))
  		identity_running = true;
+diff --git a/os/overlay/usr/local/bin/ztmetro-session b/os/overlay/usr/local/bin/ztmetro-session
+index 3eae146..ffea7c9 100755
+--- a/os/overlay/usr/local/bin/ztmetro-session
++++ b/os/overlay/usr/local/bin/ztmetro-session
+@@ -21,4 +21,19 @@ if [ ! -f "$HOME/.config/ztos/welcomed" ] && [ -x "$welcome" ]; then
+ 	(sleep 5; [ -p "$runtime/ztmetro.ctl" ] && printf 'launch %s\n' "$welcome" > "$runtime/ztmetro.ctl") &
+ fi
+ 
++# The password the image came with is still in use and the owner has not said to
++# keep it: Settings opens on the page that changes it, after the welcome if
++# that is still open.
++if [ ! -e "$HOME/.config/ztmetro/password-kept" ] &&
++		printf 'alarm\0' | /usr/bin/unix_chkpwd "$(id -un)" nullok 2>/dev/null; then
++	(sleep 12
++	 i=0	# the welcome first, for two minutes at most
++	 while [ -x "$welcome" ] && [ ! -f "$HOME/.config/ztos/welcomed" ] && [ $i -lt 24 ]; do sleep 5; i=$((i+1)); done
++	 # the shell starts nothing under the lock screen: asked again until Settings is up
++	 while [ -p "$runtime/ztmetro.ctl" ] && pgrep -x ztmetro > /dev/null && ! pgrep -x ztsettings > /dev/null; do
++		printf 'launch /usr/local/bin/ztsettings password\n' > "$runtime/ztmetro.ctl"
++		sleep 4
++	 done) &
++fi
++
+ exec /usr/local/bin/ztmetro > "$log" 2>&1
 diff --git a/os/overlay/usr/local/bin/ztos-android b/os/overlay/usr/local/bin/ztos-android
 index b4f1fcb..1495f41 100755
 --- a/os/overlay/usr/local/bin/ztos-android
@@ -2094,18 +2118,35 @@ index 66dc8af..a248097 100644
  			touch_release();
  		}
 diff --git a/ztmetro/settings/ztsettings.c b/ztmetro/settings/ztsettings.c
-index 01184cd..1fd8d93 100644
+index 01184cd..a87482b 100644
 --- a/ztmetro/settings/ztsettings.c
 +++ b/ztmetro/settings/ztsettings.c
-@@ -111,6 +111,7 @@ enum action {
+@@ -9,6 +9,7 @@
+  * for the Samsung Galaxy S9 (SM-G960N starlte, Exynos 9810, Mali-G72).
+  */
+ #define _GNU_SOURCE
++#include <pwd.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <linux/input-event-codes.h>
+@@ -85,6 +86,7 @@ enum page {
+ 	PAGE_NAVIGATION,
+ 	PAGE_BOOST,	/* Dynamic Boost System: RapidBoost and IntelligentBoost */
+ 	PAGE_LOCK,	/* lock screen: the PIN */
++	PAGE_PASSWORD,	/* the user's password, which sudo and SSH ask for */
+ };
+ 
+ enum action {
+@@ -111,6 +113,8 @@ enum action {
  	ACT_HAPTICS,
  	ACT_WIFI_RADIO,
  	ACT_WIFI_SUSPEND,
 +	ACT_TAP_WAKE,
++	ACT_PW_FIELD, ACT_PW_SHOW, ACT_PW_SET, ACT_PW_KEEP,
  	ACT_WIFI_CONNECT,
  	ACT_WIFI_RESCAN,
  	ACT_WIFI_PASSWORD,	/* the box */
-@@ -237,6 +238,7 @@ static struct {
+@@ -237,6 +241,7 @@ static struct {
  
  	bool wifi_on, wifi_loading;
  	bool wifi_suspend;
@@ -2113,7 +2154,7 @@ index 01184cd..1fd8d93 100644
  	struct network networks[MAX_NETWORKS];
  	int n_networks;
  	char wifi_status[96];
-@@ -621,6 +623,8 @@ static void config_load(void) {
+@@ -621,6 +626,8 @@ static void config_load(void) {
  			else if (t <= 180) app.timeout_idx = 2;
  			else if (t <= 300) app.timeout_idx = 3;
  			else app.timeout_idx = 4;
@@ -2122,7 +2163,7 @@ index 01184cd..1fd8d93 100644
  		} else if (strcmp(key, "wifi_suspend") == 0) {
  			app.wifi_suspend = strcmp(val, "on") == 0 || strcmp(val, "1") == 0;
  		}
-@@ -750,7 +754,7 @@ static void auto_load(void) {
+@@ -750,7 +757,7 @@ static void auto_load(void) {
  
  static void config_save(void) {
  	static const int timeouts[] = { 30, 60, 180, 300, 0 };
@@ -2131,7 +2172,7 @@ index 01184cd..1fd8d93 100644
  	struct { const char *key; char value[300]; bool written; } keys[N_KEYS] = {
  		{ .key = "accent" }, { .key = "columns" }, { .key = "haptics" },
  		{ .key = "brightness" }, { .key = "timeout" }, { .key = "demo_tiles" },
-@@ -787,6 +791,8 @@ static void config_save(void) {
+@@ -787,6 +794,8 @@ static void config_save(void) {
  	snprintf(keys[21 + N_HAPTIC_GROUPS].value, 32, "%s", app.style ? "dotmatrix" : "metro");
  	keys[22 + N_HAPTIC_GROUPS].key = "dotmatrix_palette";
  	snprintf(keys[22 + N_HAPTIC_GROUPS].value, 32, "%s", dm_palette_names[app.palette]);
@@ -2140,7 +2181,157 @@ index 01184cd..1fd8d93 100644
  	snprintf(keys[0].value, 32, "%s", ACCENTS[app.accent].name);
  	snprintf(keys[1].value, 32, "%d", app.columns);
  	snprintf(keys[2].value, 32, "%s", app.haptics ? "on" : "off");
-@@ -3307,6 +3313,7 @@ static double draw_lockscreen(cairo_t *cr) {
+@@ -1071,6 +1080,7 @@ static void cell_load(void) {
+ static int brightness_now(void);
+ 
+ static bool lockpin_read(int *len, char *hash, size_t size);
++static bool pw_still_image(void);
+ 
+ static double draw_main(cairo_t *cr) {
+ 	double y = zmc_pivot_next(cr, "system", "applications", ACT_OPEN_PAGE, PAGE_APPS);
+@@ -1086,6 +1096,8 @@ static double draw_main(cairo_t *cr) {
+ 		else snprintf(detail, sizeof(detail), "no password");
+ 		y = zmc_entry(cr, y, "lock screen", detail, ACT_OPEN_PAGE, PAGE_LOCK);
+ 	}
++	y = zmc_entry(cr, y, "system password", pw_still_image() ? "still the one the image came with" : "your own",
++		ACT_OPEN_PAGE, PAGE_PASSWORD);
+ 
+ 	/* the screen's real level: the config's is only where it last started,
+ 	 * and auto brightness moves on from it */
+@@ -2405,6 +2417,110 @@ static double draw_wifi_net(cairo_t *cr) {
+ 	return y + 20;
+ }
+ 
++/* ---- password: the user's own, which sudo and SSH ask for -------------------
++ * An image comes with a password everyone knows. This page changes it, and the
++ * session opens the page at the first start while it is still that one
++ * (ztmetro-session). */
++#define PW_IMAGE	"alarm"	/* what the Arch Linux ARM image sets */
++#define PW_MIN		8
++static char pw_old[80], pw_new[80], pw_note[96];
++static int pw_focus = -1;	/* 0 the current one, 1 the new one */
++static bool pw_show;
++static int pw_image = -1;	/* still the image's: 1, 0, or -1 not looked at yet */
++
++static const char *pw_user(void) {
++	struct passwd *me = getpwuid(getuid());
++	return me ? me->pw_name : "alarm";
++}
++
++/* PAM's own helper answers for our own account without root */
++static bool pw_is(const char *password) {
++	char cmd[160];
++	snprintf(cmd, sizeof(cmd), "/usr/bin/unix_chkpwd '%s' nullok 2>/dev/null", pw_user());
++	FILE *p = popen(cmd, "w");
++	if (!p) return false;
++	fwrite(password, 1, strlen(password) + 1, p);
++	return pclose(p) == 0;
++}
++
++static bool pw_still_image(void) {
++	if (pw_image < 0) pw_image = pw_is(PW_IMAGE);
++	return pw_image == 1;
++}
++
++static void pw_kept_path(char *path, size_t size) {
++	const char *home = getenv("HOME");
++	snprintf(path, size, "%s/.config/ztmetro/password-kept", home ? home : "/tmp");
++}
++
++static void pw_set(void) {
++	const char *old = pw_still_image() ? PW_IMAGE : pw_old;
++	if (strlen(pw_new) < PW_MIN) return;
++	if (!pw_is(old)) {	/* asked here: a wrong one given to passwd counts towards a lockout */
++		snprintf(pw_note, sizeof(pw_note), "that isn't the current password");
++		explicit_bzero(pw_old, sizeof(pw_old));
++		pw_focus = -1;
++		zmc_keyboard(false);	/* the note is under it */
++		return;
++	}
++	FILE *p = popen("passwd >/dev/null 2>&1", "w");
++	bool ok = p != NULL;
++	if (p) {
++		fprintf(p, "%s\n%s\n%s\n", old, pw_new, pw_new);
++		ok = pclose(p) == 0;
++	}
++	if (ok) {
++		char kept[512];
++		pw_kept_path(kept, sizeof(kept));
++		unlink(kept);
++		pw_image = 0;
++	}
++	explicit_bzero(pw_old, sizeof(pw_old));
++	explicit_bzero(pw_new, sizeof(pw_new));
++	pw_focus = -1;
++	zmc_keyboard(false);
++	snprintf(pw_note, sizeof(pw_note), "%s", ok ? "password changed" : "couldn't change the password");
++}
++
++static void pw_dots(char *shown, size_t size, const char *password) {
++	if (pw_show) {
++		snprintf(shown, size, "%s", password);
++		return;
++	}
++	shown[0] = 0;
++	for (size_t i = 0; i < strlen(password) && i < 25; i++) strcat(shown, "\u2022");
++}
++
++static double draw_password(cairo_t *cr) {
++	double y = zmc_header(cr, "system password");
++	char shown[80];
++	bool image = pw_still_image();
++	cairo_set_source_rgb(cr, 1, 1, 1);
++	y += zmc_text(cr, image ?
++		"This phone still has the password the system image came with. Anyone who knows that password "
++		"can change everything on the phone. Choose your own." :
++		"The password of this phone's user. Commands that change the system and SSH ask for it.",
++		FONT_REGULAR, 15, MARGIN, y, zmc.width - 2 * MARGIN) + 14;
++	if (!image) {
++		pw_dots(shown, sizeof(shown), pw_old);
++		y = zmc_textbox(cr, y, "Current password", shown, pw_focus == 0, ACT_PW_FIELD, 0);
++	}
++	pw_dots(shown, sizeof(shown), pw_new);
++	y = zmc_textbox(cr, y, "New password", shown, pw_focus == 1, ACT_PW_FIELD, 1);
++	y = zmc_switch(cr, y, "Show password", pw_show, ACT_PW_SHOW);
++	bool enough = strlen(pw_new) >= PW_MIN;
++	y = zmc_entry(cr, y, "done", enough ? "use the new password" : "at least 8 characters",
++		enough ? ACT_PW_SET : ACT_NONE, 0);
++	if (image) {
++		y = zmc_entry(cr, y, "not now", "keep the old password and don't ask again", ACT_PW_KEEP, 0);
++	}
++	if (pw_note[0]) {
++		cairo_set_source_rgb(cr, 0.6, 0.6, 0.6);
++		y += zmc_text(cr, pw_note, FONT_REGULAR, 14, MARGIN, y, zmc.width - 2 * MARGIN) + 10;
++	}
++	return y + 20;
++}
++
+ /* A network met for the first time: its password. */
+ static double draw_wifi_join(cairo_t *cr) {
+ 	double y = zmc_header(cr, "sign in");
+@@ -2625,6 +2741,21 @@ static void typed(const char *text) {
+         date_note[0] = 0;
+         return;
+     }
++	if (zmc.page == PAGE_PASSWORD && pw_focus >= 0) {
++		char *field = pw_focus ? pw_new : pw_old;
++		size_t len = strlen(field);
++		pw_note[0] = 0;
++		if (text[0] == '\b') {
++			if (len) field[len - 1] = 0;
++		} else if (text[0] == '\n') {
++			if (pw_focus == 0) pw_focus = 1;
++			else pw_set();
++		} else if (len + 1 < sizeof(pw_new) && text[0] >= ' ' && text[0] < 127) {
++			field[len] = text[0];
++			field[len + 1] = 0;
++		}
++		return;
++	}
+ 	if (zmc.page == PAGE_WIFI_JOIN && wifi_typing) {
+ 		size_t len = strlen(wifi_password);
+ 		if (text[0] == '\b') {
+@@ -3307,6 +3438,7 @@ static double draw_lockscreen(cairo_t *cr) {
  	bool on = lockpin_read(&len, NULL, 0);
  	char detail[128];
  	if (lp_step == LP_IDLE) {
@@ -2148,10 +2339,36 @@ index 01184cd..1fd8d93 100644
  		if (on) snprintf(detail, sizeof(detail), "on, %d digits", len);
  		else snprintf(detail, sizeof(detail), "off: a swipe unlocks the phone");
  		y = zmc_field(cr, y, "Password", detail);
-@@ -3678,6 +3685,10 @@ static void activate(int action, int arg) {
+@@ -3404,6 +3536,7 @@ static double render_page_content(cairo_t *cr, int p) {
+ 	case PAGE_BOOST: return draw_boost(cr);
+ 	case PAGE_DEV: return draw_dev(cr);
+ 	case PAGE_LOCK: return draw_lockscreen(cr);
++	case PAGE_PASSWORD: return draw_password(cr);
+ 	case PAGE_MAIN: return draw_main(cr);
+ 	case PAGE_APPS: return draw_apps(cr);
+ 	case PAGE_INSTALLED_APPS: return draw_installed_apps(cr);
+@@ -3678,6 +3811,28 @@ static void activate(int action, int arg) {
  		app.haptics = !app.haptics;
  		config_save();
  		break;
++	case ACT_PW_FIELD:
++		pw_focus = arg;
++		zmc_keyboard(true);
++		break;
++	case ACT_PW_SHOW:
++		pw_show = !pw_show;
++		break;
++	case ACT_PW_SET:
++		pw_set();
++		break;
++	case ACT_PW_KEEP: {
++		char kept[512];
++		pw_kept_path(kept, sizeof(kept));
++		FILE *f = fopen(kept, "w");
++		if (f) fclose(f);
++		snprintf(pw_note, sizeof(pw_note), "kept. This page stays in Settings");
++		break;
++	}
 +	case ACT_TAP_WAKE:
 +		app.tap_wake = !app.tap_wake;
 +		config_save();	/* the shell reads the file again */
@@ -2159,6 +2376,15 @@ index 01184cd..1fd8d93 100644
  	case ACT_BT_POWER:
  		bt.on = !bt.on;
  		bt.status[0] = 0;
+@@ -4361,7 +4516,7 @@ static const struct { const char *name; enum page page; } pages[] = {
+ 	{ "wifi", PAGE_WIFI }, { "bluetooth", PAGE_BLUETOOTH }, { "mobile", PAGE_MOBILE }, { "audio", PAGE_AUDIO },
+ 	{ "battery", PAGE_BATTERY }, { "cpu", PAGE_CPU }, { "vm", PAGE_VM },
+ 	{ "gpu", PAGE_GPU }, { "keyboard", PAGE_KEYBOARD }, { "about", PAGE_ABOUT },
+-	{ "perf", PAGE_PERF }, { "boost", PAGE_BOOST }, { "dev", PAGE_DEV }, { "haptics", PAGE_HAPTICS }, { "quick", PAGE_QUICK }, { "apn", PAGE_APN }, { "wifijoin", PAGE_WIFI_JOIN }, { "wifinet", PAGE_WIFI_NET }, { "lock", PAGE_LOCK },
++	{ "perf", PAGE_PERF }, { "boost", PAGE_BOOST }, { "dev", PAGE_DEV }, { "haptics", PAGE_HAPTICS }, { "quick", PAGE_QUICK }, { "apn", PAGE_APN }, { "wifijoin", PAGE_WIFI_JOIN }, { "wifinet", PAGE_WIFI_NET }, { "lock", PAGE_LOCK }, { "password", PAGE_PASSWORD },
+ };
+ 
+ static int page_named(const char *name) {
 diff --git a/ztmetro/ztmetro.c b/ztmetro/ztmetro.c
 index c4b19f4..454bdc4 100644
 --- a/ztmetro/ztmetro.c

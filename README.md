@@ -97,7 +97,7 @@ Hold Volume Down and Power to open fastboot then run:
 
 ## After the first boot
 
-The image has the user `alarm` with the password `alarm` and SSH is on. Change the password with `passwd` before you join Wi-Fi. You can also run `lock-ssh.sh` as root on the phone so only your SSH key can log in.
+The image has the user `alarm` with the password `alarm` and SSH is on. At the first start Settings opens a page that asks for a new password. The page comes back at every start until you set a password or choose to keep the old one. You find the same page in Settings under system password. You can also run `lock-ssh.sh` as root on the phone so only your SSH key can log in.
 
 `caffeinate on` keeps the screen awake and `caffeinate off` puts the timeout back.
 
