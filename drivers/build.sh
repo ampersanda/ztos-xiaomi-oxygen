@@ -43,7 +43,7 @@ $m -s modules_prepare scripts_dtc
 # There is no Module.symvers for the image's kernel so modpost only warns about symbols
 export KBUILD_MODPOST_WARN=1
 
-rm -rf "$work/m"; mkdir -p "$work"/m/{fastrpc,dw9768,camss,venus,fg}
+rm -rf "$work/m"; mkdir -p "$work"/m/{fastrpc,dw9768,camss,venus,fg,ir}
 cp -r "$here"/{tas2560,imx386,s5k5e8,torch} "$work/m/"
 cp "$work/t/drivers/leds/leds-qcom-pmi8950-torch.c" "$work/m/torch/"
 cp drivers/misc/fastrpc.c "$work/m/fastrpc/"; echo 'obj-m += fastrpc.o' > "$work/m/fastrpc/Makefile"
@@ -52,7 +52,8 @@ cp drivers/media/platform/qcom/camss/* "$work/m/camss/"; sed -i 's/obj-$(CONFIG_
 cp drivers/media/platform/qcom/venus/* "$work/m/venus/"; sed -i 's/obj-$(CONFIG_VIDEO_QCOM_VENUS)/obj-m/' "$work/m/venus/Makefile"
 # The fuel gauge driver is part of the kernel image. install.sh keeps that copy from starting
 cp drivers/power/supply/pmi8994_fg.c "$work/m/fg/"; echo 'obj-m += pmi8994_fg.o' > "$work/m/fg/Makefile"
-for d in tas2560 fastrpc imx386 s5k5e8 dw9768 camss torch venus fg; do
+cp drivers/media/rc/ir-spi.c "$work/m/ir/"; echo 'obj-m += ir-spi.o' > "$work/m/ir/Makefile"
+for d in tas2560 fastrpc imx386 s5k5e8 dw9768 camss torch venus fg ir; do
   $m M="$work/m/$d" modules 2>&1 | { grep -vE 'undefined!|WARNING: modpost' || true; } | tail -5
   cp "$work/m/$d"/*.ko "$here/out/"
 done

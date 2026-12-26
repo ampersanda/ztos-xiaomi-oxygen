@@ -1,0 +1,2 @@
+# Remote control apps run as the user
+SUBSYSTEM=="lirc", KERNEL=="lirc*", DRIVERS=="ir-spi", GROUP="video", MODE="0660"

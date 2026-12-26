@@ -1,6 +1,6 @@
 # Driver pack
 
-Adds the speaker, both cameras, the flashlight, vibration, the hardware video encoder and a faster fuel gauge driver to ztOS on the Mi Max 2. The pack is built on the phone for kernel 7.1.3-msm8953 and does not work with another kernel.
+Adds the speaker, both cameras, the flashlight, vibration, the infrared transmitter, the hardware video encoder and a faster fuel gauge driver to ztOS on the Mi Max 2. The pack is built on the phone for kernel 7.1.3-msm8953 and does not work with another kernel.
 
 > [!WARNING]
 > The installer replaces the device tree in `/boot`. If the phone does not start afterwards, you need fastboot and a recovery image to put the old file back from `/var/lib/oxygen-drivers/before.dtb`. The installer also adds `initcall_blacklist=pmi8994_fg_driver_init` to the kernel command line in `/boot/extlinux/extlinux.conf` and keeps the old file as `/var/lib/oxygen-drivers/extlinux.conf`.
@@ -25,6 +25,10 @@ The build downloads about 260 MB and needs about 4 GB of free space. Restart the
 `patches/0003` makes the Venus video driver start with the firmware of this chip. The camera app then records through the hardware H.264 encoder. See [venus-msm8953.md](../patches/venus-msm8953.md).
 
 `patches/0004` makes the fuel gauge driver answer without waiting. The kernel image has the unpatched driver built in, so the installer keeps that copy from starting and `ztos-fuel-gauge.service` loads the patched module. See [pmi8994-fg-kept.md](../patches/pmi8994-fg-kept.md).
+
+## Infrared transmitter
+
+The infrared LED hangs on the data line of SPI bus 8, as in Xiaomi's kernel. `dts/msm8953-xiaomi-oxygen-ir.dtsi` adds that bus and the pack builds the kernel's `ir-spi` driver. The transmitter shows up as `/dev/lirc0` and users in the `video` group may send. `ir-ctl` from v4l-utils sends a code, for example `ir-ctl -d /dev/lirc0 -S nec:0x0408`. There is no receiver.
 
 ## Vibration motor
 

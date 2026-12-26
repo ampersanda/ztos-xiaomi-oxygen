@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
-/* Mi Max 2 (oxygen): cameras, flashlight, speaker and vibration motor. */
+/* Mi Max 2 (oxygen): cameras, flashlight, speaker, vibration motor and infrared LED. */
 #include "msm8953-xiaomi-oxygen-camera.dts"
 #include "msm8953-xiaomi-oxygen-torch.dtsi"
 #include "msm8953-xiaomi-oxygen-speaker.dtsi"
 #include "msm8953-xiaomi-oxygen-haptics.dtsi"
+#include "msm8953-xiaomi-oxygen-ir.dtsi"

@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Mi Max 2 (oxygen) infrared LED: driven by the data line of SPI bus 8 (BLSP2 QUP4,
+ * gpio96 to gpio99), as in Xiaomi's kernel ("ir-spi" at chip select 1, 1 MHz).
+ * msm8953.dtsi has only the I2C side of this QUP, so the SPI side is added here.
+ */
+&tlmm {
+	spi_8_default: spi-8-default-state {
+		cs-pins {
+			pins = "gpio98";
+			function = "blsp_spi8";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		spi-pins {
+			pins = "gpio96", "gpio97", "gpio99";
+			function = "blsp_spi8";
+			drive-strength = <12>;
+			bias-disable;
+		};
+	};
+
+	spi_8_sleep: spi-8-sleep-state {
+		pins = "gpio96", "gpio97", "gpio98", "gpio99";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+};
+
+&soc {
+	spi_8: spi@7af8000 {
+		compatible = "qcom,spi-qup-v2.2.1";
+		reg = <0x07af8000 0x600>;
+		interrupts = <GIC_SPI 302 IRQ_TYPE_LEVEL_HIGH>;
+		clock-names = "core", "iface";
+		clocks = <&gcc GCC_BLSP2_QUP4_SPI_APPS_CLK>,
+			 <&gcc GCC_BLSP2_AHB_CLK>;
+
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&spi_8_default>;
+		pinctrl-1 = <&spi_8_sleep>;
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		irled@1 {
+			compatible = "ir-spi-led";
+			reg = <1>;
+			spi-max-frequency = <1000000>;
+		};
+	};
+};

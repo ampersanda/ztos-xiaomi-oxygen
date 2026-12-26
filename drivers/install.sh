@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 kernel=$(uname -r); saved=/var/lib/oxygen-drivers; dtb=/boot/msm8953-xiaomi-oxygen.dtb
 updates=/usr/lib/modules/$kernel/updates; ucm=/usr/share/alsa/ucm2
 tuning=/usr/share/qcom/msm8953/Xiaomi/oxygen/dsp/adsp
-modules="tas2560 fastrpc imx386 s5k5e8 dw9768 qcom-camss leds-qcom-pmi8950-torch venus-core venus-enc venus-dec pmi8994_fg"
+modules="tas2560 fastrpc imx386 s5k5e8 dw9768 qcom-camss leds-qcom-pmi8950-torch venus-core venus-enc venus-dec pmi8994_fg ir-spi"
 boot=/boot/extlinux/extlinux.conf; skip=initcall_blacklist=pmi8994_fg_driver_init
 
 case ${1:-} in

@@ -32,6 +32,8 @@ Taken on the phone on 24 December 2026.
 | Video recording | MP4 with sound, 720x960 at 24 frames per second | [#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16) |
 | Flashlight | Works with the driver pack | [#11](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/11) |
 | Vibration | Works with the driver pack | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
+| Infrared transmitter | Sends codes with the driver pack, for example `ir-ctl -d /dev/lirc0 -S nec:0x0408`. No remote control app yet | [#36](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/36) |
+| Fingerprint reader | Does not work. The reader is wired to the secure side of the chip and Linux cannot reach the reader | [#36](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/36) |
 | Bluetooth | Finds devices, pairing not tested | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
 | Calls, SMS, mobile data and headphones | Not tested | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
 | Calls and SMS after startup | Ready only after 61 seconds without a SIM | [#5](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/5) |
