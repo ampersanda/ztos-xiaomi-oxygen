@@ -14,7 +14,7 @@
 - 1.8 GB of compressed swap
 - Video is encoded by the hardware H.264 encoder from frames the GPU has already turned and converted
 - Infrared transmitter as `/dev/lirc0` with the driver pack
-- Example app that turns a Daikin air conditioner on and off
+- Example app with the keys of a Daikin ARC480A33 remote
 - The driver pack builds and installs the hardware encoder modules and the fuel gauge module
 - The volume buttons work with the screen off while sound plays
 - The screen stays on while the camera records. The shell offers the idle-inhibit protocol to the app in front

@@ -234,6 +234,10 @@ footer a { color: #fff; }
 
 	<h2 id="fixes">fixes</h2>
 	<ul class="list">
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/36" rel="noopener">#36</a><div><div class="t">Infrared remote control</div><div class="s">The infrared LED sends at the right <b>38 kHz</b>. An example app turns a Daikin air conditioner on and off.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/22" rel="noopener">#22</a><div><div class="t">Video is encoded by the hardware</div><div class="s">ffmpeg uses <b>17%</b> of a core while recording, was 167%. Ten minutes of video stay under 50 °C.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/38" rel="noopener">#38</a><div><div class="t">The screen stays on during a recording</div><div class="s">The screen slept after the idle time and the video file was left unfinished.</div></div></li>
+		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/39" rel="noopener">#39</a><div><div class="t">Volume buttons with the screen off</div><div class="s">The buttons change the level while sound plays.</div></div></li>
 		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16" rel="noopener">#16</a><div><div class="t">Video at 24 frames per second</div><div class="s">Was <b>11</b>. Frames reach the encoder from ordinary memory and the idle cores turn and convert them.</div></div></li>
 		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/5" rel="noopener">#5</a><div><div class="t">Startup in 22 seconds</div><div class="s">Was <b>62 s</b>. Empty SIM slots are no longer waited for. A check with a SIM in the phone is still open.</div></div></li>
 		<li><a class="sq" href="https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/18" rel="noopener">#18</a><div><div class="t">A photo is saved in 1.7 seconds</div><div class="s">Was <b>15 s</b>. 12 MP photos are written as JPEG.</div></div></li>
@@ -259,13 +263,15 @@ footer a { color: #fff; }
 		<li><i class="part"></i><div><div class="t">Front camera, 5 MP</div><div class="s">Photos work. Video sometimes stops for a second</div></div></li>
 		<li><i></i><div><div class="t">Video recording</div><div class="s">MP4 with sound, 720x960 at 24 frames per second</div></div></li>
 		<li><i></i><div><div class="t">Flashlight and vibration</div><div class="s">With the driver pack</div></div></li>
+		<li><i></i><div><div class="t">Infrared transmitter</div><div class="s">With the driver pack</div></div></li>
+		<li><i class="no"></i><div><div class="t">Fingerprint reader</div><div class="s">Wired to the secure side of the chip. Linux cannot read the reader</div></div></li>
 		<li><i class="part"></i><div><div class="t">Bluetooth</div><div class="s">Finds devices. Pairing was not tested</div></div></li>
 		<li><i class="no"></i><div><div class="t">Calls, SMS, mobile data and headphones</div><div class="s">Not tested</div></div></li>
 		<li><i class="part"></i><div><div class="t">Android apps with ATL</div><div class="s">F-Droid and WhatsApp open. Some apps stop on missing Android calls</div></div></li>
 		<li><i></i><div><div class="t">Android in Waydroid</div><div class="s">Boots with the settings in the repo</div></div></li>
 		<li><i></i><div><div class="t">Flutter apps</div><div class="s">Also with ClojureDart</div></div></li>
 		<li><i></i><div><div class="t">Chrome and Brave</div><div class="s">With GPU drawing</div></div></li>
-		<li><i class="no"></i><div><div class="t">Battery use with the screen off</div><div class="s">Not measured. The phone only reaches light sleep</div></div></li>
+		<li><i class="no"></i><div><div class="t">Battery use with the screen off</div><div class="s">Not measured. The phone does not sleep yet</div></div></li>
 	</ul>
 
 	<h2 id="screens">on the phone</h2>
@@ -274,6 +280,7 @@ footer a { color: #fff; }
 		<figure><img src="img/settings.png" alt="Settings app" width="540" height="960" loading="lazy"><figcaption>Settings</figcaption></figure>
 		<figure><img src="img/fdroid.png" alt="F-Droid running on ztOS" width="540" height="960" loading="lazy"><figcaption>F-Droid in ATL</figcaption></figure>
 		<figure><img src="img/waydroid.png" alt="Android home screen in Waydroid" width="540" height="960" loading="lazy"><figcaption>Android in Waydroid</figcaption></figure>
+		<figure><img src="img/daikin.png" alt="Remote control app with temperature, mode and fan keys" width="540" height="960" loading="lazy"><figcaption>Daikin remote in ClojureDart</figcaption></figure>
 	</div>
 
 	<h2 id="get">build and flash</h2>

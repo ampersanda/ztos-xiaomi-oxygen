@@ -32,7 +32,7 @@ Taken on the phone on 24 December 2026.
 | Video recording | MP4 with sound, 720x960 at 24 frames per second | [#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16) |
 | Flashlight | Works with the driver pack | [#11](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/11) |
 | Vibration | Works with the driver pack | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
-| Infrared transmitter | Works with the driver pack. `examples/daikin-remote` turns a Daikin air conditioner on and off | [#36](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/36) |
+| Infrared transmitter | Works with the driver pack. `examples/daikin-remote` is a remote for a Daikin air conditioner | [#36](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/36) |
 | Fingerprint reader | Does not work. The reader is wired to the secure side of the chip and Linux cannot reach the reader | [#36](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/36) |
 | Bluetooth | Finds devices, pairing not tested | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
 | Calls, SMS, mobile data and headphones | Not tested | [#12](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/12) |
@@ -119,7 +119,7 @@ cd examples/hello-cljd
 ./run.sh alarm@172.16.42.1
 ```
 
-`examples/daikin-remote` is a second one with two buttons. The app sends the on and off signal of a Daikin air conditioner through the infrared LED and needs the driver pack. Build that app the same way from the `examples/daikin-remote` folder.
+`examples/daikin-remote` is a second one with the keys of a Daikin ARC480A33 remote: power, temperature, mode, fan, swing, Powerful, Econo and Comfort. The app sends through the infrared LED and needs the driver pack. The timer keys are left out. Build that app the same way from the `examples/daikin-remote` folder.
 
 ClojureDart is compiled on the computer and the app is built on the phone in about 3 minutes. The app then shows up in the app list. The window has no title bar because ztOS gives every app the whole screen.
 
