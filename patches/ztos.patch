@@ -374,7 +374,7 @@ index bfd2c28..17f25c6 100644
  		return false;
  	}
 diff --git a/ztmetro/camera/raw-source.h b/ztmetro/camera/raw-source.h
-index fd8eae7..00c32cc 100644
+index fd8eae7..9ae25bd 100644
 --- a/ztmetro/camera/raw-source.h
 +++ b/ztmetro/camera/raw-source.h
 @@ -18,13 +18,20 @@
@@ -576,7 +576,7 @@ index fd8eae7..00c32cc 100644
  			glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tw, th, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, base);
  		} else {
  			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tw, th, GL_LUMINANCE, GL_UNSIGNED_BYTE, base);
-@@ -658,8 +695,159 @@ static void raw_upload(const uint8_t *base) {
+@@ -658,8 +695,217 @@ static void raw_upload(const uint8_t *base) {
  	raw.zero_copy = false;
  }
  
@@ -597,6 +597,8 @@ index fd8eae7..00c32cc 100644
 +	EGLImageKHR im;
 +	GLsync drawn;
 +	bool fresh;		/* a picture not taken yet is in it */
++	int sw, sh;		/* the size to develop at while recording, on its side */
++	int ew, eh;		/* NV12 of this size is packed into it, upright. 0: the picture as it is */
 +} plain = { .fd = -1 };
 +static bool raw_video;		/* develop into it */
 +
@@ -703,6 +705,62 @@ index fd8eae7..00c32cc 100644
 +	return ok;
 +}
 +
++/* For the phone's own encoder: the memory holds upright NV12 of ew x eh, four bytes to a texel,
++ * so nothing is left for the processor but to hand it on. sw x sh is the picture on its side. */
++static bool raw_plain_nv12(int sw, int sh, int ew, int eh) {
++	if (!raw_plain(ew / 4, eh * 3 / 2) || plain.stride != ew) {
++		return false;
++	}
++	plain.sw = sw;
++	plain.sh = sh;
++	plain.ew = ew;
++	plain.eh = eh;
++	return true;
++}
++
++/* Draws the developed picture into the bound frame as NV12 (BT.709, TV range), upright. The
++ * vertex arrays of raw_develop are still set. Past the picture's right edge it repeats. */
++static void raw_pack_nv12(void) {
++	static GLuint prog[2];
++	static const char vs[] =
++		"attribute vec2 position; attribute vec2 texcoord; varying vec2 uv;"
++		"void main(){ uv=texcoord; gl_Position=vec4(position,0.0,1.0); }";
++	static const char fs[] =
++		"precision highp float; uniform sampler2D frame; uniform vec2 size; uniform float front; uniform float lines;"
++		/* the upright picture lies on its side in the frame, as in raw_draw */
++		"vec3 rgb(vec2 at){ vec2 q=at/size; return texture2D(frame,vec2(mix(q.y,1.-q.y,front),1.-q.x)).rgb; }"
++		"float byte(float b,float row){"
++		"\n#ifndef CHROMA\n"
++		" return dot(rgb(vec2(b+.5,row+.5)),vec3(.1826,.6142,.0620))+.0627; }"
++		"\n#else\n"
++		" float v=mod(b,2.); vec2 at=vec2(b-v+1.,2.*(row-lines)+1.);"
++		" return dot(rgb(at),mix(vec3(-.1006,-.3386,.4392),vec3(.4392,-.3989,-.0403),v))+.5020; }"
++		"\n#endif\n"
++		"void main(){ vec2 p=floor(gl_FragCoord.xy); float b=p.x*4.;"
++		" gl_FragColor=vec4(byte(b,p.y),byte(b+1.,p.y),byte(b+2.,p.y),byte(b+3.,p.y)); }";
++	if (!prog[0]) {
++		static char second[sizeof(fs) + 20];
++		snprintf(second, sizeof(second), "#define CHROMA\n%s", fs);
++		prog[0] = raw_program(vs, fs);
++		prog[1] = raw_program(vs, second);
++	}
++	if (!prog[0] || !prog[1]) {
++		return;
++	}
++	glActiveTexture(GL_TEXTURE0);
++	glBindTexture(GL_TEXTURE_2D, raw.out_tex);
++	glViewport(0, 0, plain.ew / 4, plain.eh * 3 / 2);
++	glClear(GL_COLOR_BUFFER_BIT);
++	for (int uv = 0; uv < 2; uv++) {
++		glViewport(0, uv ? plain.eh : 0, plain.ew / 4, uv ? plain.eh / 2 : plain.eh);
++		glUseProgram(prog[uv]);
++		glUniform2f(glGetUniformLocation(prog[uv], "size"), (float)plain.sh, (float)plain.sw);
++		glUniform1f(glGetUniformLocation(prog[uv], "front"), raw.cam == RAW_FRONT);
++		glUniform1f(glGetUniformLocation(prog[uv], "lines"), (float)plain.eh);
++		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++	}
++}
++
 +/* The picture developed last, rows of plain.stride bytes, or NULL when there is no new one.
 + * raw_video_done after it is read, and before the next is developed. */
 +static const uint8_t *raw_video_frame(size_t *n) {
@@ -738,23 +796,23 @@ index fd8eae7..00c32cc 100644
  	unsigned i = raw.info.index;
  	const uint8_t *base = raw_base(i);
  	glActiveTexture(GL_TEXTURE0);
-@@ -668,7 +856,14 @@ static void raw_develop(void) {
+@@ -668,7 +914,14 @@ static void raw_develop(void) {
  	} else {
  		raw_upload(base);
  	}
 -	int w = raw.info.w, h = raw.info.h;
 +	int w = raw.info.w >> view, h = raw.info.h >> view;
-+	if (view && raw_video && plain.fd >= 0 && plain.w < w) {
++	if (view && raw_video && plain.fd >= 0 && plain.sw < w) {
 +		/* while a video is recorded, no more than the video's size: the front camera's
 +		 * viewfinder is 1296x972, two thirds more for the GPU to draw than the rear
 +		 * one's, and its video had 18 frames a second for it */
-+		w = plain.w;
-+		h = plain.h;
++		w = plain.sw;
++		h = plain.sh;
 +	}
  	GLint old_fbo = 0, vp[4];
  	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &old_fbo);
  	glGetIntegerv(GL_VIEWPORT, vp);
-@@ -698,26 +893,45 @@ static void raw_develop(void) {
+@@ -698,26 +951,51 @@ static void raw_develop(void) {
  	glBindFramebuffer(GL_FRAMEBUFFER, raw.fbo);
  	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, raw.out_tex, 0);
  	glViewport(0, 0, w, h);
@@ -796,10 +854,16 @@ index fd8eae7..00c32cc 100644
 +		if (!to) {
 +			glGenFramebuffers(1, &to);
 +		}
-+		glBindFramebuffer(GL_READ_FRAMEBUFFER, raw.fbo);
-+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, to);
-+		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, plain.tex, 0);
-+		glBlitFramebuffer(0, 0, w, h, 0, 0, plain.w, plain.h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
++		if (plain.ew) {
++			glBindFramebuffer(GL_FRAMEBUFFER, to);
++			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, plain.tex, 0);
++			raw_pack_nv12();
++		} else {
++			glBindFramebuffer(GL_READ_FRAMEBUFFER, raw.fbo);
++			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, to);
++			glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, plain.tex, 0);
++			glBlitFramebuffer(0, 0, w, h, 0, 0, plain.w, plain.h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
++		}
 +		if (plain.drawn) {
 +			glDeleteSync(plain.drawn);
 +		}
@@ -810,7 +874,7 @@ index fd8eae7..00c32cc 100644
  	glBindFramebuffer(GL_FRAMEBUFFER, old_fbo);
  	glViewport(vp[0], vp[1], vp[2], vp[3]);
  	if (blend) {
-@@ -736,16 +950,30 @@ static void raw_develop(void) {
+@@ -736,16 +1014,30 @@ static void raw_develop(void) {
   * The core's own program and buffers come back afterwards; every core draw sets
   * its texture and vertices again.
   */
@@ -845,7 +909,7 @@ index fd8eae7..00c32cc 100644
  	glUseProgram(raw.disp);
  	glActiveTexture(GL_TEXTURE0);
  	glBindTexture(GL_TEXTURE_2D, raw.out_tex);
-@@ -761,7 +989,7 @@ static void raw_draw(void) {
+@@ -761,7 +1053,7 @@ static void raw_draw(void) {
  		 1, -1, bottom, v0,
  	};
  	glUniform1f(raw.d_pitch, zmc.style == ZMC_STYLE_DOTMATRIX ? (float)(zmg_dot_pitch * zmc.scale) : 0.0f);
@@ -854,7 +918,7 @@ index fd8eae7..00c32cc 100644
  	glBindBuffer(GL_ARRAY_BUFFER, 0);
  	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), q);
  	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), q + 2);
-@@ -769,25 +997,161 @@ static void raw_draw(void) {
+@@ -769,25 +1061,161 @@ static void raw_draw(void) {
  	glUseProgram(old);
  }
  
@@ -1019,7 +1083,7 @@ index fd8eae7..00c32cc 100644
  		raw_set_focus(focus);
  		double until = raw_now() + 4;
  		uint32_t first = raw.info.seq;
-@@ -819,9 +1183,29 @@ static cairo_surface_t *raw_capture(void) {
+@@ -819,9 +1247,29 @@ static cairo_surface_t *raw_capture(void) {
  		raw_set_exposure(c, g);
  		raw_set_focus(focus);
  	}
@@ -1051,7 +1115,7 @@ index fd8eae7..00c32cc 100644
  	uint8_t *px = malloc((size_t)w * h * 4);
  	cairo_surface_t *sf = px ? cairo_image_surface_create(CAIRO_FORMAT_ARGB32, h, w) : NULL;
  	if (px && cairo_surface_status(sf) == CAIRO_STATUS_SUCCESS) {
-@@ -835,10 +1219,11 @@ static cairo_surface_t *raw_capture(void) {
+@@ -835,10 +1283,11 @@ static cairo_surface_t *raw_capture(void) {
  		int st = cairo_image_surface_get_stride(sf);
  		cairo_surface_flush(sf);
  		/* the same mapping as raw_draw: screen row y is the frame's u, screen column x its v */
@@ -1065,7 +1129,7 @@ index fd8eae7..00c32cc 100644
  				const uint8_t *s = px + ((size_t)(h - 1 - x) * w + u) * 4;
  				row[x] = 0xff000000u | (uint32_t)s[0] << 16 | (uint32_t)s[1] << 8 | s[2];
  			}
-@@ -849,16 +1234,5 @@ static cairo_surface_t *raw_capture(void) {
+@@ -849,16 +1298,5 @@ static cairo_surface_t *raw_capture(void) {
  		sf = NULL;
  	}
  	free(px);
@@ -1083,7 +1147,7 @@ index fd8eae7..00c32cc 100644
  	return sf;
  }
 diff --git a/ztmetro/camera/ztcamera.c b/ztmetro/camera/ztcamera.c
-index 74cca27..a456adf 100644
+index 74cca27..efcbf42 100644
 --- a/ztmetro/camera/ztcamera.c
 +++ b/ztmetro/camera/ztcamera.c
 @@ -14,8 +14,8 @@
@@ -1420,7 +1484,7 @@ index 74cca27..a456adf 100644
  	ui.flash_at = zmc_now_ms();
  	zmc_haptic("click");
  	note("saving");
-@@ -766,15 +936,83 @@ static void save_finish(void) {
+@@ -766,15 +936,100 @@ static void save_finish(void) {
  	note("saved %s", strrchr(save.path, '/') + 1);
  }
  
@@ -1450,19 +1514,36 @@ index 74cca27..a456adf 100644
 +	ui.rec_seq = raw.seq;
 +	yuv_waiting = false;	/* not a frame of the last video */
 +	int pw = ui.rec_h, ph = ui.rec_w;	/* on its side, as the sensor has it */
-+	ui.rec_rgb = raw_plain(pw, ph);
++	bool hw = hw_encoder();
++	/* Venus wants rows of a multiple of 128 and 16 lines: pad, and let the stream say which
++	 * part is picture. ffmpeg stalls on it with more than four buffers. */
++	int ew = (ui.rec_w + 127) & ~127, eh = (ui.rec_h + 15) & ~15;
++	bool nv12 = hw && raw_plain_nv12(pw, ph, ew, eh);	/* the GPU turns and converts */
++	ui.rec_rgb = nv12 || raw_plain(pw, ph);
++	if (ui.rec_rgb && !nv12) {
++		plain.sw = pw;
++		plain.sh = ph;
++		plain.ew = plain.eh = 0;
++	}
 +	raw_video = ui.rec_rgb;
 +	plain.fresh = false;	/* not a frame of the last video */
-+	if (hw_encoder()) {
-+		/* Venus wants rows of a multiple of 128 and 16 lines: pad, and let the stream say
-+		 * which part is picture. ffmpeg stalls on it with more than four buffers. */
-+		int ew = (ui.rec_w + 127) & ~127, eh = (ui.rec_h + 15) & ~15;
++	if (hw) {
 +		snprintf(enc, sizeof(enc), "format=nv12,pad=%d:%d:0:0 -c:v h264_v4l2m2m -num_output_buffers 4"
 +			" -num_capture_buffers 4 -b:v 8M -bsf:v h264_metadata=crop_right=%d:crop_bottom=%d",
 +			ew, eh, ew - ui.rec_w, eh - ui.rec_h);
 +	} else {
 +		snprintf(enc, sizeof(enc), "format=yuv420p -c:v libx264 -preset ultrafast -crf 23");
 +	}
++	if (nv12) {
++		snprintf(cmd, sizeof(cmd), "exec ffmpeg -loglevel error -nostats"
++			" -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt nv12 -color_range tv -colorspace bt709"
++			" -color_primaries bt709 -color_trc bt709 -s %dx%d -i -"
++			" -use_wallclock_as_timestamps 1 -f pulse -i default"
++			" -map 0:v -map 1:a -fps_mode vfr -c:v h264_v4l2m2m -num_output_buffers 4 -num_capture_buffers 4"
++			" -b:v 8M -bsf:v h264_metadata=crop_right=%d:crop_bottom=%d"
++			" -c:a aac -b:a 96k -af aresample=async=1 -shortest -movflags +faststart '%s'",
++			ew, eh, ew - ui.rec_w, eh - ui.rec_h, ui.rec_path);
++	} else
 +	if (ui.rec_rgb) {
 +		/* the picture lies on its side, the front camera's the other way round, and each
 +		 * row has the GPU's padding at its end */
@@ -1508,7 +1589,7 @@ index 74cca27..a456adf 100644
  		note("cannot record: %s", strerror(errno));
  		return;
  	}
-@@ -790,19 +1028,69 @@ static void record_stop(const char *why) {
+@@ -790,19 +1045,69 @@ static void record_stop(const char *why) {
  		return;
  	}
  	ui.recording = false;
@@ -1579,7 +1660,7 @@ index 74cca27..a456adf 100644
  	uint32_t now = zmc_now_ms();
  	if (now - ui.fps_clock >= 1000) {
  		ui.fps = (int)(ui.frames * 1000 / (now - ui.fps_clock));
-@@ -810,7 +1098,7 @@ static void frame_arrived(void) {
+@@ -810,7 +1115,7 @@ static void frame_arrived(void) {
  		ui.fps_clock = now;
  		chrome_redraw_mark();
  	}
@@ -1588,7 +1669,7 @@ index 74cca27..a456adf 100644
  		const uint8_t *data = cairo_image_surface_get_data(src.frame);
  		size_t left = (size_t)cairo_image_surface_get_stride(src.frame) * src.h;
  		while (left) {
-@@ -1238,9 +1526,11 @@ static void chrome_draw(cairo_t *cr) {
+@@ -1238,9 +1543,11 @@ static void chrome_draw(cairo_t *cr) {
  		} else if (src.kind == SRC_SCENE && device_path) {
  			src_label = "camera";
  		}
@@ -1603,7 +1684,7 @@ index 74cca27..a456adf 100644
  		for (int i = 0; i < MENU_ITEMS; i++) {
  			labels[i] = buf[i];
  		}
-@@ -1270,8 +1560,8 @@ static void chrome_draw(cairo_t *cr) {
+@@ -1270,8 +1577,8 @@ static void chrome_draw(cairo_t *cr) {
  			"the dials drive the test scene; a real camera,",
  			"when one arrives, is driven through V4L2.",
  			"",
@@ -1614,7 +1695,7 @@ index 74cca27..a456adf 100644
  		};
  		for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
  			zmc_text_centred(cr, lines[i], FONT_REGULAR, 12, zmc.width / 2, y);
-@@ -1395,7 +1685,12 @@ static void overlay(int page) {
+@@ -1395,7 +1702,12 @@ static void overlay(int page) {
  	}
  	/* the viewfinder: the frame's middle, filling the screen */
  	if (src.kind == SRC_RAW) {
@@ -1627,7 +1708,7 @@ index 74cca27..a456adf 100644
  	} else if (src.frame) {
  		int fw = cairo_image_surface_get_width(src.frame), fh = cairo_image_surface_get_height(src.frame);
  		double k = fmax((double)zmc.width / fw, (double)zmc.height / fh);
-@@ -1538,8 +1833,13 @@ static void aperture_toggle(void) {
+@@ -1538,8 +1850,13 @@ static void aperture_toggle(void) {
  static void facing_toggle(void) {
  	static bool ir_parked;	/* IR has no picture yet: the test scene shows, the next tap is rear */
  	if (src.kind == SRC_RAW || ir_parked) {
@@ -1643,7 +1724,7 @@ index 74cca27..a456adf 100644
  		ui.front = raw.cam == RAW_FRONT;
  		ir_parked = raw.cam == RAW_IR;
  		source_start(SRC_RAW);
-@@ -1571,6 +1871,62 @@ static void dial_close(void) {
+@@ -1571,6 +1888,62 @@ static void dial_close(void) {
  	zmc_haptic("tap");
  }
  
@@ -1706,7 +1787,7 @@ index 74cca27..a456adf 100644
  static void capture_or_start(void) {
  	if (ui.mode == MODE_VIDEO) {
  		if (ui.recording) {
-@@ -1585,24 +1941,19 @@ static void capture_or_start(void) {
+@@ -1585,24 +1958,19 @@ static void capture_or_start(void) {
  		chrome_redraw_mark();
  		return;
  	}
@@ -1734,7 +1815,7 @@ index 74cca27..a456adf 100644
  	}
  	if (review_shot) {
  		ui.reviewing = true;
-@@ -1760,9 +2111,11 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+@@ -1760,9 +2128,11 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
  			case 1: ui.grid = !ui.grid; break;
  			case 2: ui.timer_setting = ui.timer_setting == 0 ? 3 : ui.timer_setting == 3 ? 10 : 0;
  				break;
@@ -1749,7 +1830,7 @@ index 74cca27..a456adf 100644
  			}
  			ui.menu = false;
  			zmc_haptic("tap");
-@@ -1793,9 +2146,54 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+@@ -1793,9 +2163,54 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
  
  static void v4l2_ready(int fd, void *data);
  
@@ -1805,7 +1886,7 @@ index 74cca27..a456adf 100644
  	if (ui.dial >= 0 && !ui.dial_closing) {
  		ui.dial_anim = fmin(1, ui.dial_anim + 0.16);
  	} else if (ui.dial_closing) {
-@@ -1824,9 +2222,17 @@ static void tick(void) {
+@@ -1824,9 +2239,17 @@ static void tick(void) {
  			}
  		}
  	}
@@ -1825,7 +1906,7 @@ index 74cca27..a456adf 100644
  	if (chrome_stale || ui.dial_anim > 0) {
  		zmc_present();
  	}
-@@ -1834,14 +2240,7 @@ static void tick(void) {
+@@ -1834,14 +2257,7 @@ static void tick(void) {
  		last_scene = now;
  		save_finish();
  		if (src.kind == SRC_RAW) {
@@ -1841,7 +1922,7 @@ index 74cca27..a456adf 100644
  		} else if (src.kind == SRC_SCENE) {
  			scene_frame(now / 1000.0);
  			frame_arrived();
-@@ -1988,6 +2387,7 @@ int main(int argc, char **argv) {
+@@ -1988,6 +2404,7 @@ int main(int argc, char **argv) {
  	snprintf(pics, sizeof(pics), "%s/Pictures", home ? home : ".");
  	mkdir(pics, 0755);
  	mkdir(roll_dir, 0755);	/* captures fail quietly without it */
@@ -1849,7 +1930,7 @@ index 74cca27..a456adf 100644
  	int dial_arg = -1;
  	const char *out_png = NULL;
  	for (int i = 1; i < argc; i++) {
-@@ -2020,6 +2420,7 @@ int main(int argc, char **argv) {
+@@ -2020,6 +2437,7 @@ int main(int argc, char **argv) {
  		device_path = "/dev/video0";
  	}
  	int status = zmc_run(&camera, 0);

@@ -12,6 +12,7 @@
 - CPU limits for this phone in place of the Galaxy S9 limits. With an app open the same work took 10.8 seconds and not 14.1
 - The heat limit now reads this phone's CPU and GPU sensors
 - 1.8 GB of compressed swap
+- Video is encoded by the hardware H.264 encoder from frames the GPU has already turned and converted
 
 ## 0.1.0 (24 December 2026)
 
