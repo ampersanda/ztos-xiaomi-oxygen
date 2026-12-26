@@ -1,0 +1,85 @@
+(ns daikin-remote.core
+  "Two buttons for a Daikin air conditioner, sent through the phone's infrared LED.
+   The signal is the 35 byte message of the ARC4xx remotes: a short wake-up and three
+   frames. Each frame is one write of pulse and space times in microseconds to
+   /dev/lirc0. The driver's carrier is 38 kHz already."
+  (:require ["package:flutter/material.dart" :as m]
+            ["dart:io" :as io]
+            ["dart:typed_data" :as td]
+            [cljd.flutter :as f]))
+
+(def device "/dev/lirc0")
+(def mark 428)
+(def gap-ms 29)
+
+(defn bits
+  "Pulse and space times of the bytes, lowest bit first, closed by one more pulse."
+  [bytes]
+  (concat (for [b bytes, i (range 8), t [mark (if (bit-test b i) 1280 mark)]] t)
+          [mark]))
+
+(defn with-sum [bytes]
+  (conj bytes (bit-and (reduce + bytes) 0xFF)))
+
+(defn message
+  "The four writes of one key press. Cooling, 25 degrees and automatic fan when on."
+  [on?]
+  (let [head [0x11 0xDA 0x27 0x00]
+        state [0x00 (if on? 0x39 0x38) 50 0x00 0xA0 0x00 0x00 0x06 0x60 0x00 0x00 0xC1 0x80 0x00]]
+    (cons (concat (take 10 (cycle [mark mark])) [mark])
+          (for [frame [(into head [0xC5 0x00 0x00])
+                       (into head [0x42 0x00 0x00])
+                       (into head state)]]
+            (concat [3650 1623] (bits (with-sum frame)))))))
+
+(defn send!
+  "Returns nil, or the reason the signal was not sent."
+  [on?]
+  (try
+    (let [out (.openSync (io/File. device) .mode io.FileMode/writeOnly)]
+      (doseq [times (message on?)]
+        (let [words (td/Uint32List. (count times))]
+          (dorun (map-indexed (fn [i t] (aset words i t)) times))
+          (.writeFromSync out (.asUint8List (.-buffer words)))
+          (io/sleep (Duration .milliseconds gap-ms))))
+      (.closeSync out)
+      nil)
+    (catch Object e
+      (str e))))
+
+(defonce status (atom "Point the top of the phone at the air conditioner"))
+
+(defn press! [on?]
+  (reset! status (or (send! on?) (if on? "Sent on: cool, 25 °C" "Sent off")))
+  nil)
+
+(defn key-button [label on?]
+  (m/SizedBox
+    .width 220.0
+    .height 96.0
+    .child (m/FilledButton
+             .onPressed (fn [] (press! on?))
+             .child (m/Text label .style (m/TextStyle .fontSize 32.0)))))
+
+(defn main []
+  (f/run
+    (m/MaterialApp
+      .title "Daikin Remote"
+      .debugShowCheckedModeBanner false
+      .theme (m.ThemeData/dark))
+    .home
+    m/Scaffold
+    .body
+    m/Center
+    (m/Column
+      .mainAxisSize m.MainAxisSize/min
+      .children
+      [(key-button "On" true)
+       (m/SizedBox .height 24.0)
+       (key-button "Off" false)
+       (m/SizedBox .height 32.0)
+       (f/widget
+         :watch [text status]
+         (m/Padding
+           .padding (m.EdgeInsets/all 16.0)
+           .child (m/Text text .textAlign m.TextAlign/center .style (m/TextStyle .fontSize 18.0))))])))
