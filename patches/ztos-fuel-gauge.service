@@ -1,0 +1,16 @@
+[Unit]
+Description=ztOS fuel gauge driver that answers without waiting (issue 23)
+# The kernel's own copy is kept from starting by initcall_blacklist=pmi8994_fg_driver_init on
+# the kernel command line. modprobe would not load this one: it takes the driver for built in.
+DefaultDependencies=no
+After=systemd-modules-load.service
+Before=sysinit.target
+ConditionPathExists=!/sys/bus/platform/drivers/qcom-pmi8994-fg
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/insmod /usr/lib/modules/%v/updates/pmi8994_fg.ko
+
+[Install]
+WantedBy=sysinit.target

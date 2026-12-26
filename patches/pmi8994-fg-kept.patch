@@ -1,0 +1,112 @@
+--- a/drivers/power/supply/pmi8994_fg.c
++++ b/drivers/power/supply/pmi8994_fg.c
+@@ -76,7 +76,17 @@
+ 	bool no_delayed_release;
+ 	struct workqueue_struct *sram_wq;
+ 	struct delayed_work sram_release_access_work;
++
++	/* what the gauge's memory said last: asking again can wait for the gauge (0.4 to 1.1 s) */
++	struct {
++		unsigned long at;	/* jiffies */
++		int val;
++		bool known;
++	} kept[3];
+ };
++
++#define FG_KEPT_MS	2000
++enum { FG_KEPT_CURRENT, FG_KEPT_VOLTAGE, FG_KEPT_TEMP };
+ 
+ /************************
+  * IO FUNCTIONS
+@@ -611,16 +621,12 @@
+ 	POWER_SUPPLY_PROP_TEMP_ALERT_MAX,
+ };
+ 
+-static int pmi8994_fg_get_property(struct power_supply *psy,
+-				   enum power_supply_property psp,
+-				   union power_supply_propval *val)
++/* with chip->lock held */
++static int pmi8994_fg_get_property_locked(struct pmi8994_fg_chip *chip,
++					  enum power_supply_property psp,
++					  union power_supply_propval *val)
+ {
+-	struct pmi8994_fg_chip *chip = power_supply_get_drvdata(psy);
+ 	int temp, ret = 0;
+-
+-	dev_dbg(chip->dev, "Getting property: %d", psp);
+-
+-	guard(mutex)(&chip->lock);
+ 
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_STATUS:
+@@ -686,8 +692,70 @@
+ 	default:
+ 		dev_err(chip->dev, "invalid property: %d\n", psp);
+ 		ret = -EINVAL;
++	}
++
++	return ret;
++}
++
++/*
++ * A reader of the level must not wait behind one that reads the current, which holds the lock
++ * until the gauge opens its memory. So what needs no memory of the gauge is answered without
++ * the lock, and of the readers of current, voltage and temperature only one waits for the gauge:
++ * the others get what it said last.
++ */
++static int pmi8994_fg_get_property(struct power_supply *psy,
++				   enum power_supply_property psp,
++				   union power_supply_propval *val)
++{
++	struct pmi8994_fg_chip *chip = power_supply_get_drvdata(psy);
++	int slot = psp == POWER_SUPPLY_PROP_CURRENT_NOW ? FG_KEPT_CURRENT :
++		psp == POWER_SUPPLY_PROP_VOLTAGE_NOW ? FG_KEPT_VOLTAGE :
++		psp == POWER_SUPPLY_PROP_TEMP ? FG_KEPT_TEMP : -1;
++	int status, ret;
++
++	dev_dbg(chip->dev, "Getting property: %d", psp);
++
++	switch (psp) {
++	case POWER_SUPPLY_PROP_CAPACITY:
++		return pmi8994_fg_get_capacity(chip, &val->intval);
++	case POWER_SUPPLY_PROP_TECHNOLOGY:
++		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
++		return 0;
++	case POWER_SUPPLY_PROP_PRESENT:
++		val->intval = 1;
++		return 0;
++	case POWER_SUPPLY_PROP_STATUS:
++		status = READ_ONCE(chip->status);
++		if (chip->chg_psy && status != POWER_SUPPLY_STATUS_UNKNOWN) {
++			val->intval = status;
++			return 0;
++		}
++		break;
++	default:
++		break;
+ 	}
+ 
++	if (slot >= 0 && READ_ONCE(chip->kept[slot].known)) {
++		bool fresh = time_before(jiffies, READ_ONCE(chip->kept[slot].at) +
++					 msecs_to_jiffies(FG_KEPT_MS));
++
++		/* fresh, or somebody is asking the gauge already */
++		if (fresh || !mutex_trylock(&chip->lock)) {
++			val->intval = READ_ONCE(chip->kept[slot].val);
++			return 0;
++		}
++	} else {
++		mutex_lock(&chip->lock);
++	}
++
++	ret = pmi8994_fg_get_property_locked(chip, psp, val);
++	if (slot >= 0 && !ret) {
++		WRITE_ONCE(chip->kept[slot].val, val->intval);
++		WRITE_ONCE(chip->kept[slot].at, jiffies);
++		WRITE_ONCE(chip->kept[slot].known, true);
++	}
++	mutex_unlock(&chip->lock);
++
+ 	return ret;
+ }
+ 
