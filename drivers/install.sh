@@ -5,7 +5,8 @@ cd "$(dirname "$0")"
 kernel=$(uname -r); saved=/var/lib/oxygen-drivers; dtb=/boot/msm8953-xiaomi-oxygen.dtb
 updates=/usr/lib/modules/$kernel/updates; ucm=/usr/share/alsa/ucm2
 tuning=/usr/share/qcom/msm8953/Xiaomi/oxygen/dsp/adsp
-modules="tas2560 fastrpc imx386 s5k5e8 dw9768 qcom-camss leds-qcom-pmi8950-torch"
+modules="tas2560 fastrpc imx386 s5k5e8 dw9768 qcom-camss leds-qcom-pmi8950-torch venus-core venus-enc venus-dec pmi8994_fg"
+boot=/boot/extlinux/extlinux.conf; skip=initcall_blacklist=pmi8994_fg_driver_init
 
 case ${1:-} in
 install)
@@ -30,11 +31,23 @@ install)
   cp ucm/Xiaomi/oxygen/HiFi.conf $ucm/Xiaomi/oxygen/
   cp ucm/conf.d/xiaomi-oxygen/xiaomi-oxygen.conf $ucm/conf.d/xiaomi-oxygen/
   cp out/msm8953-xiaomi-oxygen.dtb $dtb.new; sync; mv $dtb.new $dtb; sync
+  # The kernel's own fuel gauge driver must not start, the service loads the one from this pack
+  install -m644 ztos-fuel-gauge.service /etc/systemd/system/
+  systemctl enable ztos-fuel-gauge.service
+  if ! grep -q "$skip" $boot; then
+    [ -f $saved/extlinux.conf ] || cp $boot $saved/extlinux.conf
+    sed -E "/^[[:space:]]*append /s/\$/ $skip/" $boot > $boot.new
+    grep -q "$skip" $boot.new || { echo "no append line in $boot" >&2; exit 1; }
+    sync; mv $boot.new $boot; sync
+  fi
   echo "installed, restart the phone";;
 undo)
   cp $saved/before.dtb $dtb.new; sync; mv $dtb.new $dtb
   cp $saved/HiFi.conf $ucm/Xiaomi/oxygen/; cp $saved/xiaomi-oxygen.conf $ucm/conf.d/xiaomi-oxygen/
   for m in $modules; do rm -f "$updates/$m.ko"; done
+  systemctl disable ztos-fuel-gauge.service 2> /dev/null || true
+  rm -f /etc/systemd/system/ztos-fuel-gauge.service
+  sed "s/ $skip//" $boot > $boot.new; sync; mv $boot.new $boot
   for r in udev/*.rules; do rm -f "/etc/udev/rules.d/$(basename "$r")"; done
   depmod -a "$kernel"; sync
   echo "undone, restart the phone";;

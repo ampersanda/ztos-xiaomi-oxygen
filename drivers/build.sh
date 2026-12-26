@@ -15,11 +15,14 @@ if [ ! -f linux/.ready ]; then
   # GitHub sometimes answers 429 to a download this large so it waits a minute between tries
   [ -f linux.tar.gz ] || { curl -fL --retry 10 --retry-delay 60 -o linux.part "https://github.com/msm8953-mainline/linux/archive/$kernel.tar.gz"; mv linux.part linux.tar.gz; }
   tar -xzf linux.tar.gz --strip-components=1 -C linux
-  for p in "$here"/patches/*.patch; do patch -d linux -p1 -N < "$p"; done
   # resolve_btfids does not compile against Arch's headers and modules do not need it
   sed -i -E '/^[a-z]*prepare: .*resolve_btfids/d' linux/Makefile
   touch linux/.ready
 fi
+# every run, so a tree from an older pack gets the newer patches too
+for p in "$here"/patches/*.patch; do
+  patch -d linux -p1 -R -s -f --dry-run < "$p" > /dev/null 2>&1 || patch -d linux -p1 -N < "$p"
+done
 
 # The torch driver is a new file inside a kernel patch of the Redmi 5 Plus project
 curl -fsSL --retry 5 -o torch.patch "$vince"
@@ -40,13 +43,16 @@ $m -s modules_prepare scripts_dtc
 # There is no Module.symvers for the image's kernel so modpost only warns about symbols
 export KBUILD_MODPOST_WARN=1
 
-rm -rf "$work/m"; mkdir -p "$work"/m/{fastrpc,dw9768,camss}
+rm -rf "$work/m"; mkdir -p "$work"/m/{fastrpc,dw9768,camss,venus,fg}
 cp -r "$here"/{tas2560,imx386,s5k5e8,torch} "$work/m/"
 cp "$work/t/drivers/leds/leds-qcom-pmi8950-torch.c" "$work/m/torch/"
 cp drivers/misc/fastrpc.c "$work/m/fastrpc/"; echo 'obj-m += fastrpc.o' > "$work/m/fastrpc/Makefile"
 cp drivers/media/i2c/dw9768.c "$work/m/dw9768/"; echo 'obj-m += dw9768.o' > "$work/m/dw9768/Makefile"
 cp drivers/media/platform/qcom/camss/* "$work/m/camss/"; sed -i 's/obj-$(CONFIG_VIDEO_QCOM_CAMSS)/obj-m/' "$work/m/camss/Makefile"
-for d in tas2560 fastrpc imx386 s5k5e8 dw9768 camss torch; do
+cp drivers/media/platform/qcom/venus/* "$work/m/venus/"; sed -i 's/obj-$(CONFIG_VIDEO_QCOM_VENUS)/obj-m/' "$work/m/venus/Makefile"
+# The fuel gauge driver is part of the kernel image. install.sh keeps that copy from starting
+cp drivers/power/supply/pmi8994_fg.c "$work/m/fg/"; echo 'obj-m += pmi8994_fg.o' > "$work/m/fg/Makefile"
+for d in tas2560 fastrpc imx386 s5k5e8 dw9768 camss torch venus fg; do
   $m M="$work/m/$d" modules 2>&1 | { grep -vE 'undefined!|WARNING: modpost' || true; } | tail -5
   cp "$work/m/$d"/*.ko "$here/out/"
 done

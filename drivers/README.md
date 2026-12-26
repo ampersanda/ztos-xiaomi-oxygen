@@ -1,9 +1,9 @@
 # Driver pack
 
-Adds the speaker, both cameras, the flashlight and vibration to ztOS on the Mi Max 2. The pack is built on the phone for kernel 7.1.3-msm8953 and does not work with another kernel.
+Adds the speaker, both cameras, the flashlight, vibration, the hardware video encoder and a faster fuel gauge driver to ztOS on the Mi Max 2. The pack is built on the phone for kernel 7.1.3-msm8953 and does not work with another kernel.
 
 > [!WARNING]
-> The installer replaces the device tree in `/boot`. If the phone does not start afterwards, you need fastboot and a recovery image to put the old file back from `/var/lib/oxygen-drivers/before.dtb`.
+> The installer replaces the device tree in `/boot`. If the phone does not start afterwards, you need fastboot and a recovery image to put the old file back from `/var/lib/oxygen-drivers/before.dtb`. The installer also adds `initcall_blacklist=pmi8994_fg_driver_init` to the kernel command line in `/boot/extlinux/extlinux.conf` and keeps the old file as `/var/lib/oxygen-drivers/extlinux.conf`.
 
 ## Speaker files
 
@@ -19,6 +19,12 @@ sudo ./install.sh install
 ```
 
 The build downloads about 260 MB and needs about 4 GB of free space. Restart the phone after installing. `sudo ./install.sh undo` puts the old files back.
+
+## Video encoder and fuel gauge
+
+`patches/0003` makes the Venus video driver start with the firmware of this chip. The camera app then records through the hardware H.264 encoder. See [venus-msm8953.md](../patches/venus-msm8953.md).
+
+`patches/0004` makes the fuel gauge driver answer without waiting. The kernel image has the unpatched driver built in, so the installer keeps that copy from starting and `ztos-fuel-gauge.service` loads the patched module. See [pmi8994-fg-kept.md](../patches/pmi8994-fg-kept.md).
 
 ## Vibration motor
 
