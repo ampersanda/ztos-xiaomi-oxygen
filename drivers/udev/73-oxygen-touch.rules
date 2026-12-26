@@ -1,0 +1,3 @@
+# Touch chip modes follow the USB cable (see touch/oxygen-touch-mode)
+ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="qcom-smbchg-usb", RUN+="/usr/local/sbin/oxygen-touch-mode"
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="generic ft5x06*", RUN+="/usr/local/sbin/oxygen-touch-mode"

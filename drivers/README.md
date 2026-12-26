@@ -30,6 +30,10 @@ The build downloads about 260 MB and needs about 4 GB of free space. Restart the
 
 The infrared LED hangs on the data line of SPI bus 8, as in Xiaomi's kernel. `dts/msm8953-xiaomi-oxygen-ir.dtsi` adds that bus and the pack builds the kernel's `ir-spi` driver. The transmitter shows up as `/dev/lirc0` and users in the `video` group may send. `ir-ctl` from v4l-utils sends a code, for example `ir-ctl -d /dev/lirc0 -S nec:0x0408`. There is no receiver. The SPI clock of this chip cannot go below 960 kHz and rests for two clock periods after each word, so `patches/0005` makes the driver draw the 38 kHz signal for that clock. The stock driver expects a clock of sixteen times the carrier and sent a 60 kHz carrier with wrong times.
 
+## Touch screen
+
+The touch chip is a FocalTech FT5x46. Kernels from the phone makers turn the charger mode of the chip on while a USB cable is in, and the mainline driver does not. The chip also starts with glove mode on, which makes the screen more sensitive. The script `touch/oxygen-touch-mode` sets the charger mode from the state of the cable and turns glove mode off. A udev rule runs the script when the cable changes and when the touch screen appears. The change is meant to stop touches that nobody made ([#28](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/28)). The cause of those touches is not proven yet.
+
 ## Vibration motor
 
 The motor is an LRA like in Xiaomi's own kernel and not an ERM like in the other Xiaomi phones with this chip. The voltage is set to 2088 mV as in the stock kernel. Without that value the driver uses 3596 mV.

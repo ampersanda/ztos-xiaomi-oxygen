@@ -1,0 +1,43 @@
+#!/usr/bin/python3
+# Sets two modes of the touch chip of the Mi Max 2 (FocalTech FT5x46 on i2c 1, address 0x38).
+# Charger mode follows the USB cable and glove mode is off. The stock kernel does the same and
+# the mainline driver sets neither. Run as root, by udev when the cable or the chip comes or goes.
+import ctypes, fcntl, os, sys
+
+BUS, CHIP = '/dev/i2c-1', 0x38
+CHARGER, GLOVE = 0x8B, 0xC0
+USB = '/sys/class/power_supply/qcom-smbchg-usb/online'
+I2C_RDWR = 0x0707
+
+
+class Message(ctypes.Structure):
+    _fields_ = [('addr', ctypes.c_uint16), ('flags', ctypes.c_uint16), ('len', ctypes.c_uint16),
+                ('buf', ctypes.POINTER(ctypes.c_uint8))]
+
+
+class Transfer(ctypes.Structure):
+    _fields_ = [('msgs', ctypes.POINTER(Message)), ('nmsgs', ctypes.c_uint32)]
+
+
+def read(bus, register):
+    out, back = (ctypes.c_uint8 * 1)(register), (ctypes.c_uint8 * 1)()
+    messages = (Message * 2)(Message(CHIP, 0, 1, out), Message(CHIP, 1, 1, back))
+    fcntl.ioctl(bus, I2C_RDWR, Transfer(messages, 2))
+    return back[0]
+
+
+def write(bus, register, value):
+    out = (ctypes.c_uint8 * 2)(register, value)
+    fcntl.ioctl(bus, I2C_RDWR, Transfer((Message * 1)(Message(CHIP, 0, 2, out)), 1))
+
+
+try:
+    cable = open(USB).read().strip() == '1'
+except OSError:
+    cable = False
+bus = os.open(BUS, os.O_RDWR)
+for register, value in ((CHARGER, int(cable)), (GLOVE, 0)):
+    if read(bus, register) != value:
+        write(bus, register, value)
+if len(sys.argv) > 1:    # any argument: say what the chip holds now
+    print('charger mode %d, glove mode %d' % (read(bus, CHARGER), read(bus, GLOVE)))

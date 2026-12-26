@@ -26,6 +26,7 @@ install)
   depmod -a "$kernel"
   id fastrpc > /dev/null 2>&1 || useradd -r -s /usr/bin/nologin fastrpc
   cp -r --remove-destination --no-preserve=ownership out/hexagonrpc/usr/. /usr/; ldconfig
+  install -Dm755 touch/oxygen-touch-mode /usr/local/sbin/oxygen-touch-mode
   install -m644 udev/*.rules /etc/udev/rules.d/
   if [ -d fw ]; then install -Dm644 -t $tuning fw/*.bin; fi
   cp ucm/Xiaomi/oxygen/HiFi.conf $ucm/Xiaomi/oxygen/
@@ -49,6 +50,7 @@ undo)
   rm -f /etc/systemd/system/ztos-fuel-gauge.service
   sed "s/ $skip//" $boot > $boot.new; sync; mv $boot.new $boot
   for r in udev/*.rules; do rm -f "/etc/udev/rules.d/$(basename "$r")"; done
+  rm -f /usr/local/sbin/oxygen-touch-mode
   depmod -a "$kernel"; sync
   echo "undone, restart the phone";;
 *) echo "usage: install.sh install|undo" >&2; exit 2;;
