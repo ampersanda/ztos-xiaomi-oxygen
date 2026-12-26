@@ -1,0 +1,33 @@
+--- a/drivers/media/platform/qcom/venus/hfi_parser.c	2026-12-26 21:01:34.961205835 +0700
++++ b/drivers/media/platform/qcom/venus/hfi_parser.c	2026-12-26 21:01:34.966224760 +0700
+@@ -385,8 +385,14 @@
+ 			break;
+ 		}
+ 
+-		if (ret < 0 || rem_bytes < ret)
++		if (ret < 0)
+ 			return HFI_ERR_SYS_INSUFFICIENT_RESOURCES;
++		/*
++		 * The VIDEO.VE.4.2 firmware of MSM8953 ends its list with a
++		 * cut-off property. Keep what was read.
++		 */
++		if (rem_bytes < ret)
++			break;
+ 
+ 		words += ret / sizeof(u32);
+ 		rem_bytes -= ret;
+--- a/drivers/media/platform/qcom/venus/venc_ctrls.c	2026-12-26 21:01:34.961419638 +0700
++++ b/drivers/media/platform/qcom/venus/venc_ctrls.c	2026-12-26 21:01:34.966533564 +0700
+@@ -217,7 +217,11 @@
+ 		ctr->h264_loop_filter_mode = ctrl->val;
+ 		break;
+ 	case V4L2_CID_MPEG_VIDEO_HEADER_MODE:
+-		ctr->header_mode = ctrl->val;
++		/*
++		 * The MSM8953 firmware sends no SPS and PPS at all in the
++		 * separate mode, so always join them with the first frame.
++		 */
++		ctr->header_mode = V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME;
+ 		mutex_lock(&inst->lock);
+ 		if (inst->streamon_out && inst->streamon_cap) {
+ 			if (ctrl->val == V4L2_MPEG_VIDEO_HEADER_MODE_SEPARATE)

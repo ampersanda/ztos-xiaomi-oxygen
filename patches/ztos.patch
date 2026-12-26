@@ -1083,7 +1083,7 @@ index fd8eae7..00c32cc 100644
  	return sf;
  }
 diff --git a/ztmetro/camera/ztcamera.c b/ztmetro/camera/ztcamera.c
-index 74cca27..d65c605 100644
+index 74cca27..a456adf 100644
 --- a/ztmetro/camera/ztcamera.c
 +++ b/ztmetro/camera/ztcamera.c
 @@ -14,8 +14,8 @@
@@ -1420,13 +1420,30 @@ index 74cca27..d65c605 100644
  	ui.flash_at = zmc_now_ms();
  	zmc_haptic("click");
  	note("saving");
-@@ -766,15 +936,57 @@ static void save_finish(void) {
+@@ -766,15 +936,83 @@ static void save_finish(void) {
  	note("saved %s", strrchr(save.path, '/') + 1);
  }
  
 +/* A real camera: the developed picture, 960 high, with the microphone, through ffmpeg. */
++/* The phone's own H.264 encoder (Venus), when the kernel offers it. */
++static bool hw_encoder(void) {
++	for (int i = 0; i < 16; i++) {
++		char path[64], name[64] = "";
++		snprintf(path, sizeof(path), "/sys/class/video4linux/video%d/name", i);
++		FILE *f = fopen(path, "re");
++		if (!f)
++			continue;
++		if (!fgets(name, sizeof(name), f))
++			name[0] = 0;
++		fclose(f);
++		if (strncmp(name, "qcom-venus-encoder", 18) == 0)
++			return true;
++	}
++	return false;
++}
++
 +static bool record_pipe(void) {
-+	char cmd[1024];
++	char cmd[1536], enc[256];
 +	ui.rec_h = 960;
 +	ui.rec_w = ui.rec_h * (int)raw.info.h / (int)raw.info.w;
 +	ui.rec_w = (ui.rec_w + 4) & ~7;
@@ -1436,6 +1453,16 @@ index 74cca27..d65c605 100644
 +	ui.rec_rgb = raw_plain(pw, ph);
 +	raw_video = ui.rec_rgb;
 +	plain.fresh = false;	/* not a frame of the last video */
++	if (hw_encoder()) {
++		/* Venus wants rows of a multiple of 128 and 16 lines: pad, and let the stream say
++		 * which part is picture. ffmpeg stalls on it with more than four buffers. */
++		int ew = (ui.rec_w + 127) & ~127, eh = (ui.rec_h + 15) & ~15;
++		snprintf(enc, sizeof(enc), "format=nv12,pad=%d:%d:0:0 -c:v h264_v4l2m2m -num_output_buffers 4"
++			" -num_capture_buffers 4 -b:v 8M -bsf:v h264_metadata=crop_right=%d:crop_bottom=%d",
++			ew, eh, ew - ui.rec_w, eh - ui.rec_h);
++	} else {
++		snprintf(enc, sizeof(enc), "format=yuv420p -c:v libx264 -preset ultrafast -crf 23");
++	}
 +	if (ui.rec_rgb) {
 +		/* the picture lies on its side, the front camera's the other way round, and each
 +		 * row has the GPU's padding at its end */
@@ -1443,11 +1470,10 @@ index 74cca27..d65c605 100644
 +			" -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt rgba -s %dx%d -i -"
 +			" -use_wallclock_as_timestamps 1 -f pulse -i default"
 +			" -map 0:v -map 1:a -fps_mode vfr"
-+			" -vf crop=%d:%d:0:0,transpose=%d,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
++			" -vf crop=%d:%d:0:0,transpose=%d,scale=out_color_matrix=bt709:out_range=tv,%s"
 +			" -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709"
-+			" -c:v libx264 -preset ultrafast -crf 23"
 +			" -c:a aac -b:a 96k -af aresample=async=1 -shortest -movflags +faststart '%s'",
-+			raw_plain_stride(pw) / 4, ph, pw, ph, raw.cam == RAW_FRONT ? 3 : 1, ui.rec_path);
++			raw_plain_stride(pw) / 4, ph, pw, ph, raw.cam == RAW_FRONT ? 3 : 1, enc, ui.rec_path);
 +	} else {
 +		snprintf(cmd, sizeof(cmd), "exec ffmpeg -loglevel error -nostats"
 +			" -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt yuv420p -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -s %dx%d -i -"
@@ -1482,7 +1508,7 @@ index 74cca27..d65c605 100644
  		note("cannot record: %s", strerror(errno));
  		return;
  	}
-@@ -790,19 +1002,69 @@ static void record_stop(const char *why) {
+@@ -790,19 +1028,69 @@ static void record_stop(const char *why) {
  		return;
  	}
  	ui.recording = false;
@@ -1553,7 +1579,7 @@ index 74cca27..d65c605 100644
  	uint32_t now = zmc_now_ms();
  	if (now - ui.fps_clock >= 1000) {
  		ui.fps = (int)(ui.frames * 1000 / (now - ui.fps_clock));
-@@ -810,7 +1072,7 @@ static void frame_arrived(void) {
+@@ -810,7 +1098,7 @@ static void frame_arrived(void) {
  		ui.fps_clock = now;
  		chrome_redraw_mark();
  	}
@@ -1562,7 +1588,7 @@ index 74cca27..d65c605 100644
  		const uint8_t *data = cairo_image_surface_get_data(src.frame);
  		size_t left = (size_t)cairo_image_surface_get_stride(src.frame) * src.h;
  		while (left) {
-@@ -1238,9 +1500,11 @@ static void chrome_draw(cairo_t *cr) {
+@@ -1238,9 +1526,11 @@ static void chrome_draw(cairo_t *cr) {
  		} else if (src.kind == SRC_SCENE && device_path) {
  			src_label = "camera";
  		}
@@ -1577,7 +1603,7 @@ index 74cca27..d65c605 100644
  		for (int i = 0; i < MENU_ITEMS; i++) {
  			labels[i] = buf[i];
  		}
-@@ -1270,8 +1534,8 @@ static void chrome_draw(cairo_t *cr) {
+@@ -1270,8 +1560,8 @@ static void chrome_draw(cairo_t *cr) {
  			"the dials drive the test scene; a real camera,",
  			"when one arrives, is driven through V4L2.",
  			"",
@@ -1588,7 +1614,7 @@ index 74cca27..d65c605 100644
  		};
  		for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
  			zmc_text_centred(cr, lines[i], FONT_REGULAR, 12, zmc.width / 2, y);
-@@ -1395,7 +1659,12 @@ static void overlay(int page) {
+@@ -1395,7 +1685,12 @@ static void overlay(int page) {
  	}
  	/* the viewfinder: the frame's middle, filling the screen */
  	if (src.kind == SRC_RAW) {
@@ -1601,7 +1627,7 @@ index 74cca27..d65c605 100644
  	} else if (src.frame) {
  		int fw = cairo_image_surface_get_width(src.frame), fh = cairo_image_surface_get_height(src.frame);
  		double k = fmax((double)zmc.width / fw, (double)zmc.height / fh);
-@@ -1538,8 +1807,13 @@ static void aperture_toggle(void) {
+@@ -1538,8 +1833,13 @@ static void aperture_toggle(void) {
  static void facing_toggle(void) {
  	static bool ir_parked;	/* IR has no picture yet: the test scene shows, the next tap is rear */
  	if (src.kind == SRC_RAW || ir_parked) {
@@ -1617,7 +1643,7 @@ index 74cca27..d65c605 100644
  		ui.front = raw.cam == RAW_FRONT;
  		ir_parked = raw.cam == RAW_IR;
  		source_start(SRC_RAW);
-@@ -1571,6 +1845,62 @@ static void dial_close(void) {
+@@ -1571,6 +1871,62 @@ static void dial_close(void) {
  	zmc_haptic("tap");
  }
  
@@ -1680,7 +1706,7 @@ index 74cca27..d65c605 100644
  static void capture_or_start(void) {
  	if (ui.mode == MODE_VIDEO) {
  		if (ui.recording) {
-@@ -1585,24 +1915,19 @@ static void capture_or_start(void) {
+@@ -1585,24 +1941,19 @@ static void capture_or_start(void) {
  		chrome_redraw_mark();
  		return;
  	}
@@ -1708,7 +1734,7 @@ index 74cca27..d65c605 100644
  	}
  	if (review_shot) {
  		ui.reviewing = true;
-@@ -1760,9 +2085,11 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+@@ -1760,9 +2111,11 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
  			case 1: ui.grid = !ui.grid; break;
  			case 2: ui.timer_setting = ui.timer_setting == 0 ? 3 : ui.timer_setting == 3 ? 10 : 0;
  				break;
@@ -1723,7 +1749,7 @@ index 74cca27..d65c605 100644
  			}
  			ui.menu = false;
  			zmc_haptic("tap");
-@@ -1793,9 +2120,54 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
+@@ -1793,9 +2146,54 @@ static bool touch(int phase, int id, double x, double y, uint32_t time) {
  
  static void v4l2_ready(int fd, void *data);
  
@@ -1779,7 +1805,7 @@ index 74cca27..d65c605 100644
  	if (ui.dial >= 0 && !ui.dial_closing) {
  		ui.dial_anim = fmin(1, ui.dial_anim + 0.16);
  	} else if (ui.dial_closing) {
-@@ -1824,9 +2196,17 @@ static void tick(void) {
+@@ -1824,9 +2222,17 @@ static void tick(void) {
  			}
  		}
  	}
@@ -1799,7 +1825,7 @@ index 74cca27..d65c605 100644
  	if (chrome_stale || ui.dial_anim > 0) {
  		zmc_present();
  	}
-@@ -1834,14 +2214,7 @@ static void tick(void) {
+@@ -1834,14 +2240,7 @@ static void tick(void) {
  		last_scene = now;
  		save_finish();
  		if (src.kind == SRC_RAW) {
@@ -1815,7 +1841,7 @@ index 74cca27..d65c605 100644
  		} else if (src.kind == SRC_SCENE) {
  			scene_frame(now / 1000.0);
  			frame_arrived();
-@@ -1988,6 +2361,7 @@ int main(int argc, char **argv) {
+@@ -1988,6 +2387,7 @@ int main(int argc, char **argv) {
  	snprintf(pics, sizeof(pics), "%s/Pictures", home ? home : ".");
  	mkdir(pics, 0755);
  	mkdir(roll_dir, 0755);	/* captures fail quietly without it */
@@ -1823,7 +1849,7 @@ index 74cca27..d65c605 100644
  	int dial_arg = -1;
  	const char *out_png = NULL;
  	for (int i = 1; i < argc; i++) {
-@@ -2020,6 +2394,7 @@ int main(int argc, char **argv) {
+@@ -2020,6 +2420,7 @@ int main(int argc, char **argv) {
  		device_path = "/dev/video0";
  	}
  	int status = zmc_run(&camera, 0);

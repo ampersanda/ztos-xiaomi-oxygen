@@ -59,6 +59,7 @@ Measured on the phone on 24 December 2026.
 | Startup with no SIM | 62 s | 22 s | [#5](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/5) |
 | Frames drawn by an idle Start screen in 10 s with no SIM | 67 | 23 to 32 | |
 | Video recording, frames per second | 11 | 24 | [#16](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/16) |
+| Processor time of ffmpeg while recording, software encoder before and hardware encoder after | 167% of a core | 136% | [#22](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/22) |
 | WebGL test page in Brave, software drawing before and GPU after | 6 fps | 17 fps | [#17](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17) |
 
 Chrome and Brave draw on the GPU when started with `FD_MESA_DEBUG=sysmem` in the environment ([#17](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17)).
