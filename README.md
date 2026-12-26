@@ -119,7 +119,12 @@ cd examples/hello-cljd
 ./run.sh alarm@172.16.42.1
 ```
 
-`examples/daikin-remote` is a second one with the keys of a Daikin ARC480A33 remote: power, temperature, mode, fan, swing, Powerful, Econo and Comfort. The app sends through the infrared LED and needs the driver pack. The timer keys are left out. Build that app the same way from the `examples/daikin-remote` folder.
+`examples/daikin-remote` is a second one with the keys of a Daikin ARC480A33 remote: power, temperature, mode, fan, swing, Powerful, Econo and Comfort. The app sends through the infrared LED and needs the driver pack. The timer keys are left out.
+
+| Off | On |
+| --- | --- |
+| ![Daikin remote app with the air conditioner off](docs/daikin-off.png) | ![Daikin remote app at 26 degrees with swing on](docs/daikin-on.png) |
+ Build that app the same way from the `examples/daikin-remote` folder.
 
 ClojureDart is compiled on the computer and the app is built on the phone in about 3 minutes. The app then shows up in the app list. The window has no title bar because ztOS gives every app the whole screen.
 
