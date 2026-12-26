@@ -2386,7 +2386,7 @@ index 01184cd..a87482b 100644
  
  static int page_named(const char *name) {
 diff --git a/ztmetro/ztmetro.c b/ztmetro/ztmetro.c
-index c4b19f4..454bdc4 100644
+index c4b19f4..a0538c6 100644
 --- a/ztmetro/ztmetro.c
 +++ b/ztmetro/ztmetro.c
 @@ -89,6 +89,7 @@
@@ -2405,7 +2405,7 @@ index c4b19f4..454bdc4 100644
  	ROLE_RETRO,	/* on a ztRetrofit style's home (the DotMatrix launcher) */
  };
  
-@@ -739,8 +741,19 @@ struct zt_server {
+@@ -739,8 +741,26 @@ struct zt_server {
  	GLuint tone_tex;
  	bool tone_dirty;
  	struct wlr_idle_notifier_v1 *idle_notifier;	/* for hypridle and the like */
@@ -2416,6 +2416,13 @@ index c4b19f4..454bdc4 100644
 +	 * sensor is out of reach (behind the sensor hub), so a pocket is told from
 +	 * a finger by the touches themselves: one finger, two short taps that stay
 +	 * in place. The screen goes dark again soon if nothing follows. */
++	/* The open apps, kept in a file as they come and go: a shell that starts
++	 * again (a new build, a crash, another style) opens them again. They
++	 * start from their first screen: a client cannot move to a new shell. */
++	struct wl_event_source *reopen_save_timer, *reopen_timer;
++	char reopen[12][256];
++	int n_reopen, reopen_at;
++	bool reopen_home;	/* Start was in front, not an app */
 +	bool tap_wake;
 +	int wake_fingers;	/* on the dark glass now */
 +	int wake_taps;		/* good taps so far */
@@ -2425,7 +2432,7 @@ index c4b19f4..454bdc4 100644
  	bool wifi_suspended_by_sleep;
  	float lock_y;			/* 0 covering the screen, -height pushed off the top */
  	float lock_lift;		/* the Metro lock's clock block: 0 low, 1 raised with the notification row shown */
-@@ -3132,6 +3145,8 @@ static void load_config(struct zt_server *server) {
+@@ -3132,6 +3152,8 @@ static void load_config(struct zt_server *server) {
  			server->show_touches = strcmp(value, "on") == 0;
  		} else if (strcmp(key, "lock") == 0) {
  			server->lock_enabled = strcmp(value, "off") != 0;
@@ -2434,7 +2441,7 @@ index c4b19f4..454bdc4 100644
  		} else if (strcmp(key, "wifi_suspend") == 0) {
  			server->wifi_suspend = strcmp(value, "on") == 0 || strcmp(value, "1") == 0;
  		} else if (strcmp(key, "style") == 0) {
-@@ -5136,11 +5151,17 @@ static void set_scroll(struct zt_server *server, double scroll) {
+@@ -5136,11 +5158,17 @@ static void set_scroll(struct zt_server *server, double scroll) {
  
  /* ---- status bar ---------------------------------------------------------- */
  
@@ -2456,7 +2463,7 @@ index c4b19f4..454bdc4 100644
  	if (f) {
  		if (fscanf(f, "%d", &capacity) != 1)
  			capacity = -1;
-@@ -5149,6 +5170,44 @@ static int read_battery(void) {
+@@ -5149,6 +5177,44 @@ static int read_battery(void) {
  	return capacity;
  }
  
@@ -2501,7 +2508,7 @@ index c4b19f4..454bdc4 100644
  /* A Wi-Fi interface: one the kernel calls wireless. Not every name with a w is
   * one (waydroid0, Waydroid's bridge, is always up). */
  static bool net_wireless(const char *name) {
-@@ -5204,9 +5263,12 @@ static bool cell_registered(struct zt_server *server) {
+@@ -5204,9 +5270,12 @@ static bool cell_registered(struct zt_server *server) {
  	return strcmp(server->cell_reg, "home") == 0 || strcmp(server->cell_reg, "roaming") == 0;
  }
  
@@ -2516,7 +2523,114 @@ index c4b19f4..454bdc4 100644
  }
  
  #define SIGNAL_SWEEP_MS 280	/* one bar to the next */
-@@ -8301,6 +8363,39 @@ static void launch_cmd(struct zt_server *server, const char *cmd) {
+@@ -7828,7 +7897,106 @@ static void waydroid_power_request(const char *state) {
+ 	}
+ }
+ 
++/* ---- the open apps, for the shell that comes after this one ------------- */
++
++static void show_toplevel(struct zt_server *server, struct zt_toplevel *toplevel);
++
++#define REOPEN_SAVE_MS	2000	/* apps that die with the shell are still in the list */
++
++/* In /tmp: gone with a restart of the phone, there after a restart of the session */
++static const char *reopen_path(void) {
++	static char path[64];
++	snprintf(path, sizeof(path), "/tmp/ztmetro-reopen.%u", (unsigned)getuid());
++	return path;
++}
++
++static void reopen_changed(struct zt_server *server) {
++	if (server->reopen_save_timer) {
++		wl_event_source_timer_update(server->reopen_save_timer, REOPEN_SAVE_MS);
++	}
++}
++
++/* One command a line, the app in front last, then "#start" if Start was in front */
++static int reopen_save(void *data) {
++	struct zt_server *server = data;
++	if (server->reopen_at < server->n_reopen) {	/* still opening the last list */
++		reopen_changed(server);
++		return 0;
++	}
++	char tmp[80];
++	snprintf(tmp, sizeof(tmp), "%s.new", reopen_path());
++	unlink(tmp);
++	int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
++	FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
++	if (!f) {
++		if (fd >= 0) close(fd);
++		return 0;
++	}
++	const char *commands[12];
++	int n = 0;
++	struct zt_toplevel *t;
++	wl_list_for_each(t, &server->toplevels, link) {	/* most recently shown first */
++		if (n < 12 && t->mapped && !t->waydroid_boot && !t->waydroid_ime && t->launch_command[0] &&
++				!strchr(t->launch_command, '\n')) {
++			commands[n++] = t->launch_command;
++		}
++	}
++	while (n > 0) fprintf(f, "%s\n", commands[--n]);
++	if (!server->shown) fputs("#start\n", f);
++	fclose(f);
++	rename(tmp, reopen_path());
++	return 0;
++}
++
++static void reopen_load(struct zt_server *server) {
++	int fd = open(reopen_path(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
++	struct stat st;
++	/* ours alone, or not read: what is in it gets run */
++	if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != getuid() || (st.st_mode & 077)) {
++		if (fd >= 0) close(fd);
++		return;
++	}
++	FILE *f = fdopen(fd, "r");
++	char line[256];
++	while (f && fgets(line, sizeof(line), f)) {
++		line[strcspn(line, "\n")] = 0;
++		if (!strcmp(line, "#start")) server->reopen_home = true;
++		else if (line[0] && server->n_reopen < 12) snprintf(server->reopen[server->n_reopen++], 256, "%s", line);
++	}
++	if (f) fclose(f);
++	unlink(reopen_path());	/* a list that stops the shell is not tried twice */
++	if (server->n_reopen) wlr_log(WLR_INFO, "reopen: %d apps were open", server->n_reopen);
++}
++
++static void launch(struct zt_server *server, const char *command);
++
++/* One app at a time, as a finger would: the next when the one before has its
++ * window, and none under the lock screen or on a dark screen. */
++static int reopen_next(void *data) {
++	struct zt_server *server = data;
++	if (server->reopen_at >= server->n_reopen) {
++		if (server->n_reopen && server->pending_command[0]) {	/* the last one has no window yet */
++			wl_event_source_timer_update(server->reopen_timer, 500);
++			return 0;
++		}
++		if (server->n_reopen && server->reopen_home && server->shown) {
++			show_toplevel(server, NULL);
++		}
++		server->n_reopen = server->reopen_at = 0;
++		reopen_changed(server);
++		return 0;
++	}
++	if (server->width > 0 && server->screen_on && !server->locked && !server->pending_command[0] &&
++			!server->boot_logo_stage && !server->splash) {
++		wlr_log(WLR_INFO, "reopen: %s", server->reopen[server->reopen_at]);
++		launch(server, server->reopen[server->reopen_at++]);
++	}
++	wl_event_source_timer_update(server->reopen_timer, 1200);
++	return 0;
++}
++
+ static void show_toplevel(struct zt_server *server, struct zt_toplevel *toplevel) {
++	reopen_changed(server);
+     bg_reload();
+     if (toplevel) toplevel->background_hidden = false;
+ 	struct zt_toplevel *t, *previous = server->shown;
+@@ -8301,6 +8469,39 @@ static void launch_cmd(struct zt_server *server, const char *cmd) {
  	launch(server, cmd);
  }
  
@@ -2556,7 +2670,7 @@ index c4b19f4..454bdc4 100644
  /* Start a helper and do not wait for it: nothing here may block a frame. */
  static void run_detached(const char *program, const char *a1, const char *a2, const char *a3) {
  	/* nested, these would act on the desktop (nmcli, wpctl, systemctl reboot,
-@@ -8455,8 +8550,17 @@ static void shade_activate(struct zt_server *server, int index) {
+@@ -8455,8 +8656,17 @@ static void shade_activate(struct zt_server *server, int index) {
  		break;
  	default:
  		if (index >= 20 && index - 20 < server->n_notes) {
@@ -2576,7 +2690,23 @@ index c4b19f4..454bdc4 100644
  			server->notes_dirty = true;
  			draw_shade(server);
  			damage(server);
-@@ -9897,6 +10001,9 @@ static void edit_end(struct zt_server *server) {
+@@ -9186,6 +9396,7 @@ static void xdg_toplevel_map(struct wl_listener *listener, void *data) {
+ 		}
+ 	}
+ 	if (matches || !server->pending_command[0]) show_toplevel(server, toplevel);
++	reopen_changed(server);
+ }
+ 
+ /* Waking Android takes its window in front away for a moment: its composer
+@@ -9248,6 +9459,7 @@ static void xdg_toplevel_unmap(struct wl_listener *listener, void *data) {
+ 		show_toplevel(server, NULL);
+ 		server->leaving = NULL;	/* its buffer is gone: nothing to swing out */
+ 	}
++	reopen_changed(server);
+ 	damage(server);
+ }
+ 
+@@ -9897,6 +10109,9 @@ static void edit_end(struct zt_server *server) {
  	if (server->edit >= 0 && server->edit < server->n_tiles) {
  		server->tiles[server->edit].held = false;
  	}
@@ -2586,7 +2716,7 @@ index c4b19f4..454bdc4 100644
  	server->drag_touch = NULL;
  	server->moving = true;
  	animate(server, &server->edit_t, 0.0f, EDIT_MS, 0, false);
-@@ -10946,6 +11053,8 @@ static void screen_set(struct zt_server *server, bool on) {
+@@ -10946,6 +11161,8 @@ static void screen_set(struct zt_server *server, bool on) {
  		wlr_buffer_unlock(wake);
  	}
  	server->screen_on = on;
@@ -2595,7 +2725,7 @@ index c4b19f4..454bdc4 100644
  	if (demoloop_active()) {
  		char path[256];
  		FILE *state = fopen(runtime_file(path, sizeof(path), "ztos-demoloop.screen"), "w");
-@@ -11017,10 +11126,22 @@ static bool waydroid_keeps_screen_on(struct zt_server *server) {
+@@ -11017,10 +11234,22 @@ static bool waydroid_keeps_screen_on(struct zt_server *server) {
  	return age >= 0 && age < 40;
  }
  
@@ -2619,7 +2749,7 @@ index c4b19f4..454bdc4 100644
  			/* look again soon: the screen sleeps once the app lets go */
  			wl_event_source_timer_update(server->idle_timer, 15000);
  			return 0;
-@@ -11476,7 +11597,17 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
+@@ -11476,7 +11705,17 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
  		return;
  	}
  	if (!server->screen_on) {
@@ -2638,7 +2768,7 @@ index c4b19f4..454bdc4 100644
  	}
      if (!server->locked && server->android_compiling && server->pending_pid > 0 && !server->shown) {
          float mid = STATUS_H + (server->height - STATUS_H - NAV_H) / 2.0f;
-@@ -11634,10 +11765,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
+@@ -11634,10 +11873,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
  		return;
  	}
  	if (server->toast_y > 0.5f && y < TOAST_H) {
@@ -2651,7 +2781,7 @@ index c4b19f4..454bdc4 100644
  		return;
  	}
  	if (server->call_over_lock && server->shown && server->shown->mapped &&
-@@ -11918,7 +12049,45 @@ static int drag_axis(double dx, double dy) {
+@@ -11918,7 +12157,45 @@ static int drag_axis(double dx, double dy) {
  	return len < 18 ? 0 : 1;	/* flat, and far enough to be sure: across */
  }
  
@@ -2697,7 +2827,7 @@ index c4b19f4..454bdc4 100644
  	struct touch_point *p = touch_find(server, id, false);
  	if (!p) {
  		return;
-@@ -12085,8 +12254,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
+@@ -12085,8 +12362,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
  			break;
  		}
  		if (p->dragging) {
@@ -2711,7 +2841,7 @@ index c4b19f4..454bdc4 100644
  			break;
  		}
  		if (p->index >= 0) {
-@@ -12219,11 +12391,25 @@ static void unlock_now(struct zt_server *server) {
+@@ -12219,11 +12499,25 @@ static void unlock_now(struct zt_server *server) {
  }
  
  static void touch_end(struct zt_server *server, int32_t id, uint32_t time, bool cancelled) {
@@ -2737,7 +2867,7 @@ index c4b19f4..454bdc4 100644
  	case ROLE_RETRO:
  		if (server->dm) {
  			dm_launcher_touch(server->dm, cancelled ? DM_TOUCH_CANCEL : DM_TOUCH_UP,
-@@ -13021,6 +13207,8 @@ static void ctl_command(struct zt_server *server, char *line) {
+@@ -13021,6 +13315,8 @@ static void ctl_command(struct zt_server *server, char *line) {
  			snprintf(a2, sizeof(a2), "%s", f[3]);
  		}
  		dialog_show(server, f[0], f[1], b1, a1, b2, a2);
@@ -2746,7 +2876,7 @@ index c4b19f4..454bdc4 100644
  	} else if (strncmp(line, "wifi_suspend on", 15) == 0) {
  		server->wifi_suspend = true;
  	} else if (strncmp(line, "wifi_suspend off", 16) == 0) {
-@@ -13210,6 +13398,15 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
+@@ -13210,6 +13506,15 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
  		return;
  	}
  	if (!server->screen_on) {
@@ -2762,7 +2892,18 @@ index c4b19f4..454bdc4 100644
  		return;
  	}
  	activity(server);
-@@ -15219,6 +15416,7 @@ int main(int argc, char *argv[]) {
+@@ -15201,6 +15506,10 @@ int main(int argc, char *argv[]) {
+ 	server.pin_timer = wl_event_loop_add_timer(server.loop, pin_tick, &server);
+ 	server.pin_pressed = -1;
+ 	server.shot_timer = wl_event_loop_add_timer(server.loop, power_alone, &server);
++	server.reopen_save_timer = wl_event_loop_add_timer(server.loop, reopen_save, &server);
++	server.reopen_timer = wl_event_loop_add_timer(server.loop, reopen_next, &server);
++	reopen_load(&server);
++	if (server.n_reopen) wl_event_source_timer_update(server.reopen_timer, 4000);
+ 	server.shot_note_timer = wl_event_loop_add_timer(server.loop, screenshot_noted, &server);
+ 	server.shot_grab_timer = wl_event_loop_add_timer(server.loop, screenshot_grab, &server);
+ 	server.shot_pump_timer = wl_event_loop_add_timer(server.loop, screenshot_pump, &server);
+@@ -15219,6 +15528,7 @@ int main(int argc, char *argv[]) {
  	server.home_flip_tile = -1;
  	modem_read(&server);
  	server.idle_notifier = wlr_idle_notifier_v1_create(server.wl_display);
