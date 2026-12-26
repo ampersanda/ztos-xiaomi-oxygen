@@ -2093,8 +2093,74 @@ index 66dc8af..a248097 100644
  		if (touch_until && boost_ms() >= touch_until) {
  			touch_release();
  		}
+diff --git a/ztmetro/settings/ztsettings.c b/ztmetro/settings/ztsettings.c
+index 01184cd..1fd8d93 100644
+--- a/ztmetro/settings/ztsettings.c
++++ b/ztmetro/settings/ztsettings.c
+@@ -111,6 +111,7 @@ enum action {
+ 	ACT_HAPTICS,
+ 	ACT_WIFI_RADIO,
+ 	ACT_WIFI_SUSPEND,
++	ACT_TAP_WAKE,
+ 	ACT_WIFI_CONNECT,
+ 	ACT_WIFI_RESCAN,
+ 	ACT_WIFI_PASSWORD,	/* the box */
+@@ -237,6 +238,7 @@ static struct {
+ 
+ 	bool wifi_on, wifi_loading;
+ 	bool wifi_suspend;
++	bool tap_wake;	/* two taps on the dark screen wake the phone */
+ 	struct network networks[MAX_NETWORKS];
+ 	int n_networks;
+ 	char wifi_status[96];
+@@ -621,6 +623,8 @@ static void config_load(void) {
+ 			else if (t <= 180) app.timeout_idx = 2;
+ 			else if (t <= 300) app.timeout_idx = 3;
+ 			else app.timeout_idx = 4;
++		} else if (strcmp(key, "double_tap_wake") == 0) {
++			app.tap_wake = strcmp(val, "on") == 0;
+ 		} else if (strcmp(key, "wifi_suspend") == 0) {
+ 			app.wifi_suspend = strcmp(val, "on") == 0 || strcmp(val, "1") == 0;
+ 		}
+@@ -750,7 +754,7 @@ static void auto_load(void) {
+ 
+ static void config_save(void) {
+ 	static const int timeouts[] = { 30, 60, 180, 300, 0 };
+-	enum { N_KEYS = 23 + N_HAPTIC_GROUPS };
++	enum { N_KEYS = 24 + N_HAPTIC_GROUPS };
+ 	struct { const char *key; char value[300]; bool written; } keys[N_KEYS] = {
+ 		{ .key = "accent" }, { .key = "columns" }, { .key = "haptics" },
+ 		{ .key = "brightness" }, { .key = "timeout" }, { .key = "demo_tiles" },
+@@ -787,6 +791,8 @@ static void config_save(void) {
+ 	snprintf(keys[21 + N_HAPTIC_GROUPS].value, 32, "%s", app.style ? "dotmatrix" : "metro");
+ 	keys[22 + N_HAPTIC_GROUPS].key = "dotmatrix_palette";
+ 	snprintf(keys[22 + N_HAPTIC_GROUPS].value, 32, "%s", dm_palette_names[app.palette]);
++	keys[23 + N_HAPTIC_GROUPS].key = "double_tap_wake";
++	snprintf(keys[23 + N_HAPTIC_GROUPS].value, 32, "%s", app.tap_wake ? "on" : "off");
+ 	snprintf(keys[0].value, 32, "%s", ACCENTS[app.accent].name);
+ 	snprintf(keys[1].value, 32, "%d", app.columns);
+ 	snprintf(keys[2].value, 32, "%s", app.haptics ? "on" : "off");
+@@ -3307,6 +3313,7 @@ static double draw_lockscreen(cairo_t *cr) {
+ 	bool on = lockpin_read(&len, NULL, 0);
+ 	char detail[128];
+ 	if (lp_step == LP_IDLE) {
++		y = zmc_switch(cr, y, "Double tap to wake", app.tap_wake, ACT_TAP_WAKE);
+ 		if (on) snprintf(detail, sizeof(detail), "on, %d digits", len);
+ 		else snprintf(detail, sizeof(detail), "off: a swipe unlocks the phone");
+ 		y = zmc_field(cr, y, "Password", detail);
+@@ -3678,6 +3685,10 @@ static void activate(int action, int arg) {
+ 		app.haptics = !app.haptics;
+ 		config_save();
+ 		break;
++	case ACT_TAP_WAKE:
++		app.tap_wake = !app.tap_wake;
++		config_save();	/* the shell reads the file again */
++		break;
+ 	case ACT_BT_POWER:
+ 		bt.on = !bt.on;
+ 		bt.status[0] = 0;
 diff --git a/ztmetro/ztmetro.c b/ztmetro/ztmetro.c
-index c4b19f4..7758925 100644
+index c4b19f4..454bdc4 100644
 --- a/ztmetro/ztmetro.c
 +++ b/ztmetro/ztmetro.c
 @@ -89,6 +89,7 @@
@@ -2113,20 +2179,27 @@ index c4b19f4..7758925 100644
  	ROLE_RETRO,	/* on a ztRetrofit style's home (the DotMatrix launcher) */
  };
  
-@@ -739,8 +741,12 @@ struct zt_server {
+@@ -739,8 +741,19 @@ struct zt_server {
  	GLuint tone_tex;
  	bool tone_dirty;
  	struct wlr_idle_notifier_v1 *idle_notifier;	/* for hypridle and the like */
 +	struct wlr_idle_inhibit_manager_v1 *idle_inhibit;	/* a camera that records, a video player */
  	uint32_t wifi_read_ms;
  	bool wifi_suspend;
-+	bool tap_wake;	/* two taps on the dark glass turn the screen on */
-+	uint32_t wake_tap_ms;
-+	double wake_tap_x, wake_tap_y;
++	/* Two taps on the dark glass turn the screen on. The phone's proximity
++	 * sensor is out of reach (behind the sensor hub), so a pocket is told from
++	 * a finger by the touches themselves: one finger, two short taps that stay
++	 * in place. The screen goes dark again soon if nothing follows. */
++	bool tap_wake;
++	int wake_fingers;	/* on the dark glass now */
++	int wake_taps;		/* good taps so far */
++	bool wake_spoiled;	/* a second finger or a slide: nothing counts until the glass is free */
++	uint32_t wake_down_ms, wake_up_ms;
++	double wake_down_x, wake_down_y, wake_tap_x, wake_tap_y;
  	bool wifi_suspended_by_sleep;
  	float lock_y;			/* 0 covering the screen, -height pushed off the top */
  	float lock_lift;		/* the Metro lock's clock block: 0 low, 1 raised with the notification row shown */
-@@ -3132,6 +3138,8 @@ static void load_config(struct zt_server *server) {
+@@ -3132,6 +3145,8 @@ static void load_config(struct zt_server *server) {
  			server->show_touches = strcmp(value, "on") == 0;
  		} else if (strcmp(key, "lock") == 0) {
  			server->lock_enabled = strcmp(value, "off") != 0;
@@ -2135,7 +2208,7 @@ index c4b19f4..7758925 100644
  		} else if (strcmp(key, "wifi_suspend") == 0) {
  			server->wifi_suspend = strcmp(value, "on") == 0 || strcmp(value, "1") == 0;
  		} else if (strcmp(key, "style") == 0) {
-@@ -5136,11 +5144,17 @@ static void set_scroll(struct zt_server *server, double scroll) {
+@@ -5136,11 +5151,17 @@ static void set_scroll(struct zt_server *server, double scroll) {
  
  /* ---- status bar ---------------------------------------------------------- */
  
@@ -2157,7 +2230,7 @@ index c4b19f4..7758925 100644
  	if (f) {
  		if (fscanf(f, "%d", &capacity) != 1)
  			capacity = -1;
-@@ -5149,6 +5163,44 @@ static int read_battery(void) {
+@@ -5149,6 +5170,44 @@ static int read_battery(void) {
  	return capacity;
  }
  
@@ -2202,7 +2275,7 @@ index c4b19f4..7758925 100644
  /* A Wi-Fi interface: one the kernel calls wireless. Not every name with a w is
   * one (waydroid0, Waydroid's bridge, is always up). */
  static bool net_wireless(const char *name) {
-@@ -5204,9 +5256,12 @@ static bool cell_registered(struct zt_server *server) {
+@@ -5204,9 +5263,12 @@ static bool cell_registered(struct zt_server *server) {
  	return strcmp(server->cell_reg, "home") == 0 || strcmp(server->cell_reg, "roaming") == 0;
  }
  
@@ -2217,7 +2290,7 @@ index c4b19f4..7758925 100644
  }
  
  #define SIGNAL_SWEEP_MS 280	/* one bar to the next */
-@@ -8301,6 +8356,39 @@ static void launch_cmd(struct zt_server *server, const char *cmd) {
+@@ -8301,6 +8363,39 @@ static void launch_cmd(struct zt_server *server, const char *cmd) {
  	launch(server, cmd);
  }
  
@@ -2257,7 +2330,7 @@ index c4b19f4..7758925 100644
  /* Start a helper and do not wait for it: nothing here may block a frame. */
  static void run_detached(const char *program, const char *a1, const char *a2, const char *a3) {
  	/* nested, these would act on the desktop (nmcli, wpctl, systemctl reboot,
-@@ -8455,8 +8543,17 @@ static void shade_activate(struct zt_server *server, int index) {
+@@ -8455,8 +8550,17 @@ static void shade_activate(struct zt_server *server, int index) {
  		break;
  	default:
  		if (index >= 20 && index - 20 < server->n_notes) {
@@ -2277,7 +2350,7 @@ index c4b19f4..7758925 100644
  			server->notes_dirty = true;
  			draw_shade(server);
  			damage(server);
-@@ -9897,6 +9994,9 @@ static void edit_end(struct zt_server *server) {
+@@ -9897,6 +10001,9 @@ static void edit_end(struct zt_server *server) {
  	if (server->edit >= 0 && server->edit < server->n_tiles) {
  		server->tiles[server->edit].held = false;
  	}
@@ -2287,7 +2360,16 @@ index c4b19f4..7758925 100644
  	server->drag_touch = NULL;
  	server->moving = true;
  	animate(server, &server->edit_t, 0.0f, EDIT_MS, 0, false);
-@@ -11017,10 +11117,22 @@ static bool waydroid_keeps_screen_on(struct zt_server *server) {
+@@ -10946,6 +11053,8 @@ static void screen_set(struct zt_server *server, bool on) {
+ 		wlr_buffer_unlock(wake);
+ 	}
+ 	server->screen_on = on;
++	server->wake_fingers = server->wake_taps = 0;
++	server->wake_spoiled = false;
+ 	if (demoloop_active()) {
+ 		char path[256];
+ 		FILE *state = fopen(runtime_file(path, sizeof(path), "ztos-demoloop.screen"), "w");
+@@ -11017,10 +11126,22 @@ static bool waydroid_keeps_screen_on(struct zt_server *server) {
  	return age >= 0 && age < 40;
  }
  
@@ -2311,32 +2393,26 @@ index c4b19f4..7758925 100644
  			/* look again soon: the screen sleeps once the app lets go */
  			wl_event_source_timer_update(server->idle_timer, 15000);
  			return 0;
-@@ -11476,7 +11588,23 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
+@@ -11476,7 +11597,17 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
  		return;
  	}
  	if (!server->screen_on) {
 -		return;	/* asleep: the glass does nothing until the power key */
-+		/* asleep: the glass does nothing until the power key, or a second
-+		 * tap within half a second and 48 px of the first.
-+		 * ponytail: nothing tells a pocket from a finger, ask the proximity
-+		 * sensor here when one is wired up */
++		/* asleep: the glass does nothing until the power key, or two taps
++		 * (see tap_wake) */
 +		if (server->tap_wake) {
-+			double dx = x - server->wake_tap_x, dy = y - server->wake_tap_y;
-+			if (time - server->wake_tap_ms < 500 && dx * dx + dy * dy < 48 * 48) {
-+				server->wake_tap_ms = time - 1000;
-+				screen_set(server, true);
-+				if (server->screen_on) activity(server);
-+			} else {
-+				server->wake_tap_ms = time;
-+				server->wake_tap_x = x;
-+				server->wake_tap_y = y;
++			if (server->wake_fingers++ > 0) {
++				server->wake_spoiled = true;
 +			}
++			server->wake_down_ms = time;
++			server->wake_down_x = x;
++			server->wake_down_y = y;
 +		}
 +		return;
  	}
      if (!server->locked && server->android_compiling && server->pending_pid > 0 && !server->shown) {
          float mid = STATUS_H + (server->height - STATUS_H - NAV_H) / 2.0f;
-@@ -11634,10 +11762,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
+@@ -11634,10 +11765,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
  		return;
  	}
  	if (server->toast_y > 0.5f && y < TOAST_H) {
@@ -2349,7 +2425,53 @@ index c4b19f4..7758925 100644
  		return;
  	}
  	if (server->call_over_lock && server->shown && server->shown->mapped &&
-@@ -12085,8 +12213,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
+@@ -11918,7 +12049,45 @@ static int drag_axis(double dx, double dy) {
+ 	return len < 18 ? 0 : 1;	/* flat, and far enough to be sure: across */
+ }
+ 
++#define WAKE_TAP_MS	250	/* a tap is shorter than this */
++#define WAKE_GAP_MS	400	/* and the second starts this soon after the first */
++#define WAKE_NEAR	48	/* px a tap may slide, and the second lie from the first */
++#define WAKE_STAY_MS	8000	/* woken by taps and not touched since: dark again */
++
++static bool wake_near(double x, double y, double x0, double y0) {
++	return (x - x0) * (x - x0) + (y - y0) * (y - y0) < WAKE_NEAR * WAKE_NEAR;
++}
++
++/* A finger left the dark glass. True: that was the second good tap. */
++static bool wake_tap_up(struct zt_server *server, uint32_t time) {
++	if (server->wake_fingers > 0) server->wake_fingers--;
++	if (server->wake_spoiled) {
++		server->wake_spoiled = server->wake_fingers > 0;
++		server->wake_taps = 0;
++		return false;
++	}
++	bool second = server->wake_taps == 1 && server->wake_down_ms - server->wake_up_ms < WAKE_GAP_MS &&
++		wake_near(server->wake_down_x, server->wake_down_y, server->wake_tap_x, server->wake_tap_y);
++	if (time - server->wake_down_ms >= WAKE_TAP_MS) {
++		server->wake_taps = 0;
++		return false;
++	}
++	if (second) {
++		server->wake_taps = 0;
++		return true;
++	}
++	server->wake_taps = 1;
++	server->wake_up_ms = time;
++	server->wake_tap_x = server->wake_down_x;
++	server->wake_tap_y = server->wake_down_y;
++	return false;
++}
++
+ static void touch_update(struct zt_server *server, int32_t id, double x, double y, uint32_t time) {
++	if (!server->screen_on && server->tap_wake && server->wake_fingers > 0 &&
++			!wake_near(x, y, server->wake_down_x, server->wake_down_y)) {
++		server->wake_spoiled = true;
++	}
+ 	struct touch_point *p = touch_find(server, id, false);
+ 	if (!p) {
+ 		return;
+@@ -12085,8 +12254,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
  			break;
  		}
  		if (p->dragging) {
@@ -2363,7 +2485,21 @@ index c4b19f4..7758925 100644
  			break;
  		}
  		if (p->index >= 0) {
-@@ -12224,6 +12355,11 @@ static void touch_end(struct zt_server *server, int32_t id, uint32_t time, bool
+@@ -12219,11 +12391,25 @@ static void unlock_now(struct zt_server *server) {
+ }
+ 
+ static void touch_end(struct zt_server *server, int32_t id, uint32_t time, bool cancelled) {
++	if (!server->screen_on && server->tap_wake && wake_tap_up(server, time) && !cancelled) {
++		screen_set(server, true);
++		if (server->screen_on) {
++			activity(server);
++			wl_event_source_timer_update(server->idle_timer, WAKE_STAY_MS);	/* until the next touch */
++			server->idle_armed_ms = 0;	/* and that touch counts, however soon */
++		}
++		return;
++	}
+ 	struct touch_point *p = touch_find(server, id, false);
+ 	if (!p) {
  		return;
  	}
  	switch (p->role) {
@@ -2375,7 +2511,7 @@ index c4b19f4..7758925 100644
  	case ROLE_RETRO:
  		if (server->dm) {
  			dm_launcher_touch(server->dm, cancelled ? DM_TOUCH_CANCEL : DM_TOUCH_UP,
-@@ -13021,6 +13157,8 @@ static void ctl_command(struct zt_server *server, char *line) {
+@@ -13021,6 +13207,8 @@ static void ctl_command(struct zt_server *server, char *line) {
  			snprintf(a2, sizeof(a2), "%s", f[3]);
  		}
  		dialog_show(server, f[0], f[1], b1, a1, b2, a2);
@@ -2384,7 +2520,7 @@ index c4b19f4..7758925 100644
  	} else if (strncmp(line, "wifi_suspend on", 15) == 0) {
  		server->wifi_suspend = true;
  	} else if (strncmp(line, "wifi_suspend off", 16) == 0) {
-@@ -13210,6 +13348,15 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
+@@ -13210,6 +13398,15 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
  		return;
  	}
  	if (!server->screen_on) {
@@ -2400,7 +2536,7 @@ index c4b19f4..7758925 100644
  		return;
  	}
  	activity(server);
-@@ -15219,6 +15366,7 @@ int main(int argc, char *argv[]) {
+@@ -15219,6 +15416,7 @@ int main(int argc, char *argv[]) {
  	server.home_flip_tile = -1;
  	modem_read(&server);
  	server.idle_notifier = wlr_idle_notifier_v1_create(server.wl_display);

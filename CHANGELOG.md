@@ -17,7 +17,7 @@
 - Example app with the keys of a Daikin ARC480A33 remote
 - The driver pack builds and installs the hardware encoder modules and the fuel gauge module
 - The volume buttons work with the screen off while sound plays
-- Double tap on the dark screen wakes the phone. Off by default, turned on with `double_tap_wake = on` in `~/.config/ztmetro/config`
+- Double tap on the dark screen wakes the phone. Off by default, the switch is in Settings under lock screen. Only two short taps of one finger at one place count, and the screen goes dark again after 8 seconds without a touch
 - The screen stays on while the camera records. The shell offers the idle-inhibit protocol to the app in front
 
 ## 0.1.0 (24 December 2026)
