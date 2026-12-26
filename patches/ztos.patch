@@ -2094,7 +2094,7 @@ index 66dc8af..a248097 100644
  			touch_release();
  		}
 diff --git a/ztmetro/ztmetro.c b/ztmetro/ztmetro.c
-index c4b19f4..e34cc60 100644
+index c4b19f4..f3ec996 100644
 --- a/ztmetro/ztmetro.c
 +++ b/ztmetro/ztmetro.c
 @@ -89,6 +89,7 @@
@@ -2336,7 +2336,23 @@ index c4b19f4..e34cc60 100644
  	case ROLE_RETRO:
  		if (server->dm) {
  			dm_launcher_touch(server->dm, cancelled ? DM_TOUCH_CANCEL : DM_TOUCH_UP,
-@@ -15219,6 +15334,7 @@ int main(int argc, char *argv[]) {
+@@ -13210,6 +13325,15 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
+ 		return;
+ 	}
+ 	if (!server->screen_on) {
++		/* music goes on with the screen off, and so do its volume keys: one step a
++		 * press, as the key-up may never come. With nothing playing a key pressed in
++		 * a pocket changes nothing. */
++		bool volume_key = event->keycode == KEY_VOLUMEUP || event->keycode == KEY_VOLUMEDOWN;
++		if (volume_key && event->state == WL_KEYBOARD_KEY_STATE_PRESSED && !demoloop_active() &&
++		    (server->audio_known ? server->audio_active : server->media_playing)) {
++			server->volume_repeat_by = 0;
++			volume_step(server, event->keycode == KEY_VOLUMEUP ? 1 : -1);
++		}
+ 		return;
+ 	}
+ 	activity(server);
+@@ -15219,6 +15343,7 @@ int main(int argc, char *argv[]) {
  	server.home_flip_tile = -1;
  	modem_read(&server);
  	server.idle_notifier = wlr_idle_notifier_v1_create(server.wl_display);
