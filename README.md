@@ -101,6 +101,17 @@ The image has the user `alarm` with the password `alarm` and SSH is on. At the f
 
 `caffeinate on` keeps the screen awake and `caffeinate off` puts the timeout back.
 
+## Update
+
+Fixes reach a flashed phone without a new image. Run this on the phone the first time.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/ampersanda/ztos-xiaomi-oxygen/main/update.sh
+sudo bash update.sh
+```
+
+After that the phone has the command `oxygen-update`. `sudo oxygen-update check` says what is new and `sudo oxygen-update` installs it. The script fetches this repository and builds only the parts that changed since the last run, which are the driver pack, the files in `overlay/` and the shell with its apps. The first run builds all of them and takes about an hour. Restart the phone when the script says so. The script runs as root what this repository holds, so use a fork you trust if you changed the address. Packages are left to the Updates app.
+
 ## Flutter apps
 
 Flutter apps run on ztOS as normal Linux apps. `examples/hello-cljd` is a small one in [ClojureDart](https://github.com/tensegritics/ClojureDart) with a counter and a button. The app takes 22 MB of storage and about 160 MB of memory.
