@@ -126,7 +126,7 @@ The script builds the program `ztos-dictate` with the recognizer [tinyasr](https
 
 ![Indonesian text in a terminal that came from the microphone key of the keyboard](docs/dictation.png)
 
-Dictation was tested with recordings that the speaker of the phone played, one of a synthetic voice and one of a person reading an Indonesian Wikipedia article. Both came out right. Nobody has spoken to the phone directly yet.
+Dictation was tested with recordings that the speaker of the phone played, one of a synthetic voice and one of a person reading an Indonesian Wikipedia article. Both came out right. The owner has spoken to the phone in Indonesian. Most words came out right, and some came out wrong.
 
 ## Flutter apps
 
