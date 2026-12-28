@@ -74,6 +74,12 @@ static const char *take(const char *p, char *out, size_t size, int join) {
 /* The events of one push: [{"type":"commit","words":[{"text":"Halo,",...},...]},{"type":"partial","open":[...],"tail":[...]},...] */
 static void events(const char *json) {
     static char text[4000];
+    /* Silence makes the recognizer invent a sentence ("Terima kasih." in Indonesian, also from pure zeros).
+     * Real speech shows as a partial first, and the partial after its commits is empty. So commits count only
+     * while the last partial had words.
+     * ponytail: a word spoken and stopped inside one chunk is lost too, compare audio levels if that matters */
+    static int heard;
+    int open = 1; /* 0: these events end with a commit and bring no partial after it */
     for (const char *e = json ? strstr(json, "{\"type\":\"") : NULL; e;) {
         const char *type = e + 9, *next = strstr(type, "{\"type\":\"");
         char kind = !strncmp(type, "commit\"", 7) ? 'C' : !strncmp(type, "partial\"", 8) ? 'P' : 0;
@@ -82,9 +88,13 @@ static void events(const char *json) {
             const char *end = take(w + 8, text, sizeof text, 0);
             w = end;
         }
+        if (kind == 'P') heard = text[0] != 0, open = 1;
+        if (kind == 'C' && !heard) kind = 0;
+        if (kind == 'C') open = 0;
         if (kind) printf("%c %s\n", kind, text);
         e = next;
     }
+    if (!open) heard = 0;
     fflush(stdout);
 }
 
@@ -109,13 +119,7 @@ int main(void) {
     }
     if (dir) closedir(dir);
     if (!model[0]) { fprintf(stderr, "ztos-dictate: no model for the language %s in %s\n", lang, MODELS); return 2; }
-    tinyasr_models *m = tinyasr_load_file(model, VAD, err, sizeof err);
-    if (!m) { fprintf(stderr, "ztos-dictate: %s\n", err); return 1; }
-    tinyasr_set_threads(m, 2);
-    /* greedy and low CPU: the full passes of the default took twice as long on a Cortex-A53 for the same text */
-    tinyasr_session *s = tinyasr_session_new(m, lang, now, 1, 1, err, sizeof err);
-    if (!s) { fprintf(stderr, "ztos-dictate: %s\n", err); return 1; }
-
+    /* The recorder starts before the model loads: that takes a second and the pipe keeps the sound meanwhile */
     int fds[2];
     if (pipe(fds) < 0) return 1;
     struct sigaction sa = { .sa_handler = stop };
@@ -131,6 +135,14 @@ int main(void) {
     }
     close(fds[1]);
     if (recorder < 0) return 1;
+
+    tinyasr_models *m = tinyasr_load_file(model, VAD, err, sizeof err);
+    if (!m) { fprintf(stderr, "ztos-dictate: %s\n", err); stop(0); return 1; }
+    tinyasr_set_threads(m, 2);
+    /* greedy and low CPU: the full passes of the default took twice as long on a Cortex-A53 for the same text */
+    tinyasr_session *s = tinyasr_session_new(m, lang, now, 1, 1, err, sizeof err);
+    if (!s) { fprintf(stderr, "ztos-dictate: %s\n", err); stop(0); return 1; }
+
 
     size_t chunk = tinyasr_chunk_ms(m) * 16, total = 0;
     int16_t *in = malloc(chunk * sizeof *in);
