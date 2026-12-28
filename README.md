@@ -39,6 +39,7 @@ Taken on the phone on 24 December 2026.
 | Calls and SMS after startup | Ready only after 61 seconds without a SIM | [#5](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/5) |
 | Android apps with ATL | F-Droid opens. WhatsApp reaches the welcome screen with ATL build 48 | [#8](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/8) |
 | Waydroid | Boots with the settings in `waydroid.cfg.example`. With the two CPU limits at the end of that file the phone stays usable during the first setup | [#9](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/9) |
+| Dictation | Works after the install script has run. Indonesian was tested with a played recording. See [Dictation](#dictation) | [#45](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/45) |
 | Flutter apps | Work, also with ClojureDart. See [Flutter apps](#flutter-apps) | |
 
 ## Performance
@@ -111,6 +112,21 @@ sudo bash update.sh
 ```
 
 After that the phone has the command `oxygen-update`. `sudo oxygen-update check` says what is new and `sudo oxygen-update` installs it. The script fetches this repository and builds only the parts that changed since the last run, which are the driver pack, the files in `overlay/` and the shell with its apps. The first run builds all of them and takes about an hour. Restart the phone when the script says so. The script runs as root what this repository holds, so use a fork you trust if you changed the address. Packages are left to the Updates app.
+
+## Dictation
+
+The keyboard gets a microphone key once dictation is installed. Update the phone first, then run the install script on the phone.
+
+```sh
+sudo oxygen-update
+sudo /var/lib/oxygen-update/repo/dictate/install.sh
+```
+
+The script builds the program `ztos-dictate` with the recognizer [tinyasr](https://github.com/dkaraush/tinyasr) and fetches the model for Indonesian, which takes 37 MB. Another language goes in as a code after the script name, such as `en`. The speech is recognized on the phone and no sound leaves the phone. A tap on the key starts the microphone and a second tap stops the microphone. The key takes the accent color while the phone listens. Apps with text input support show the words while you speak. The apps of ztOS get the words as key presses after a pause in the speech or after the second tap. The text follows the speech by a few seconds on this phone. The build needs the Rust compiler, so the script installs that package and removes the package again after the build. The script downloads about 120 MB, and the build takes about four minutes. `install.sh remove` takes dictation off the phone.
+
+![Indonesian text in a terminal that came from the microphone key of the keyboard](docs/dictation.png)
+
+Dictation was tested with a recording of Indonesian speech that the speaker of the phone played. A test with a human voice is still open.
 
 ## Flutter apps
 

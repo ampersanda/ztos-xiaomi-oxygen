@@ -27,6 +27,8 @@ parts=
 ! changed patches/ztos.patch setup.sh || parts="$parts shell"
 ! changed overlay patches/ztos.patch setup.sh || parts="$parts overlay"
 ! changed drivers || parts="$parts drivers"
+# dictation is an extra: only a phone that has it gets the new one
+[ ! -x /usr/local/bin/ztos-dictate ] || ! changed dictate || parts="$parts dictate"
 
 if [ "${1:-}" = check ]; then
   [ -z "$old" ] || git -C $src log --format='  %s' "$old..$new" 2> /dev/null || true
@@ -39,6 +41,8 @@ install -m755 $src/update.sh /usr/local/sbin/oxygen-update
 for part in $parts; do
   echo "== $part"
   case $part in
+  dictate)
+    $src/dictate/install.sh;;
   drivers)
     (cd $src/drivers && ./build.sh && ./install.sh install);;
   shell)

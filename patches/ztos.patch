@@ -2386,7 +2386,7 @@ index 01184cd..a87482b 100644
  
  static int page_named(const char *name) {
 diff --git a/ztmetro/ztmetro.c b/ztmetro/ztmetro.c
-index c4b19f4..a0538c6 100644
+index c4b19f4..bdc15c8 100644
 --- a/ztmetro/ztmetro.c
 +++ b/ztmetro/ztmetro.c
 @@ -89,6 +89,7 @@
@@ -2405,7 +2405,15 @@ index c4b19f4..a0538c6 100644
  	ROLE_RETRO,	/* on a ztRetrofit style's home (the DotMatrix launcher) */
  };
  
-@@ -739,8 +741,26 @@ struct zt_server {
+@@ -487,6 +489,7 @@ struct touch_point {
+ enum key_action {
+ 	ACT_CHAR,	/* sends keycode, with shift when the key says so */
+ 	ACT_SHIFT, ACT_PAGE, ACT_CTRL, ACT_ALT, ACT_EMOJI,
++	ACT_DICTATE,	/* speech to text on and off, when ztos-dictate is installed */
+ };
+ 
+ struct osk_key {
+@@ -739,8 +742,26 @@ struct zt_server {
  	GLuint tone_tex;
  	bool tone_dirty;
  	struct wlr_idle_notifier_v1 *idle_notifier;	/* for hypridle and the like */
@@ -2432,7 +2440,40 @@ index c4b19f4..a0538c6 100644
  	bool wifi_suspended_by_sleep;
  	float lock_y;			/* 0 covering the screen, -height pushed off the top */
  	float lock_lift;		/* the Metro lock's clock block: 0 low, 1 raised with the notification row shown */
-@@ -3132,6 +3152,8 @@ static void load_config(struct zt_server *server) {
+@@ -933,6 +954,12 @@ struct zt_server {
+ 	struct osk_key keys[MAX_KEYS];
+ 	int n_keys;
+ 	int osk_pressed;		/* -1: none */
++	/* dictation: the helper that listens, and what it has written to us */
++	pid_t dictate_pid;
++	int dictate_fd;
++	struct wl_event_source *dictate_source;
++	char dictate_buf[4096];
++	size_t dictate_len;
+ 	struct wl_event_source *key_repeat_timer;	/* backspace held: delete on and on */
+ 	int repeat_index;		/* the key repeating, -1: none */
+ 	bool repeated;			/* it fired while held: the lift adds no more */
+@@ -1994,6 +2021,19 @@ static void draw_icon_vector(cairo_t *cr, const char *name, double cx, double cy
+ 		cairo_line_to(cr, -u * 0.7, u * 0.2);
+ 		cairo_line_to(cr, -u * 0.25, u * 0.65);
+ 		cairo_stroke(cr);
++	} else if (strcmp(name, "mic") == 0) {
++		cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
++		cairo_arc(cr, 0, -u * 0.45, u * 0.26, M_PI, 2 * M_PI);
++		cairo_arc(cr, 0, u * 0.05, u * 0.26, 0, M_PI);
++		cairo_close_path(cr);
++		cairo_fill(cr);
++		cairo_arc(cr, 0, u * 0.05, u * 0.52, 0, M_PI);
++		cairo_stroke(cr);
++		cairo_move_to(cr, 0, u * 0.57);
++		cairo_line_to(cr, 0, u * 0.85);
++		cairo_move_to(cr, -u * 0.3, u * 0.85);
++		cairo_line_to(cr, u * 0.3, u * 0.85);
++		cairo_stroke(cr);
+ 	} else if (strcmp(name, "smiley") == 0 || strcmp(name, "emoji") == 0) {
+ 		/* Windows Phone 8.1 keyboard smiley icon */
+ 		cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+@@ -3132,6 +3172,8 @@ static void load_config(struct zt_server *server) {
  			server->show_touches = strcmp(value, "on") == 0;
  		} else if (strcmp(key, "lock") == 0) {
  			server->lock_enabled = strcmp(value, "off") != 0;
@@ -2441,7 +2482,7 @@ index c4b19f4..a0538c6 100644
  		} else if (strcmp(key, "wifi_suspend") == 0) {
  			server->wifi_suspend = strcmp(value, "on") == 0 || strcmp(value, "1") == 0;
  		} else if (strcmp(key, "style") == 0) {
-@@ -5136,11 +5158,17 @@ static void set_scroll(struct zt_server *server, double scroll) {
+@@ -5136,11 +5178,17 @@ static void set_scroll(struct zt_server *server, double scroll) {
  
  /* ---- status bar ---------------------------------------------------------- */
  
@@ -2463,7 +2504,7 @@ index c4b19f4..a0538c6 100644
  	if (f) {
  		if (fscanf(f, "%d", &capacity) != 1)
  			capacity = -1;
-@@ -5149,6 +5177,44 @@ static int read_battery(void) {
+@@ -5149,6 +5197,44 @@ static int read_battery(void) {
  	return capacity;
  }
  
@@ -2508,7 +2549,7 @@ index c4b19f4..a0538c6 100644
  /* A Wi-Fi interface: one the kernel calls wireless. Not every name with a w is
   * one (waydroid0, Waydroid's bridge, is always up). */
  static bool net_wireless(const char *name) {
-@@ -5204,9 +5270,12 @@ static bool cell_registered(struct zt_server *server) {
+@@ -5204,9 +5290,12 @@ static bool cell_registered(struct zt_server *server) {
  	return strcmp(server->cell_reg, "home") == 0 || strcmp(server->cell_reg, "roaming") == 0;
  }
  
@@ -2523,7 +2564,76 @@ index c4b19f4..a0538c6 100644
  }
  
  #define SIGNAL_SWEEP_MS 280	/* one bar to the next */
-@@ -7828,7 +7897,106 @@ static void waydroid_power_request(const char *state) {
+@@ -7334,6 +7423,12 @@ static double osk_dot_y(struct zt_server *server) {
+ static const char *const OSK_EMOJIS[] = {"😀", "😂", "😍", "😊", "😭", "😎", "🤔", "😅", "👍", "👎", "🙏", "👏", "❤", "🔥", "🎉", "✨", "😡", "😢", "😴", "😘", "😁", "💯", "✅", "👋"};
+ static const unsigned OSK_EMOJI_CODES[] = {0x1f600, 0x1f602, 0x1f60d, 0x1f60a, 0x1f62d, 0x1f60e, 0x1f914, 0x1f605, 0x1f44d, 0x1f44e, 0x1f64f, 0x1f44f, 0x2764, 0x1f525, 0x1f389, 0x2728, 0x1f621, 0x1f622, 0x1f634, 0x1f618, 0x1f601, 0x1f4af, 0x2705, 0x1f44b};
+ 
++/* dictation is a program of its own (see dictate_toggle): the key is there when it is */
++static void dictate_stop(struct zt_server *server);
++static bool dictate_available(void) {
++	return access("/usr/local/bin/ztos-dictate", X_OK) == 0 || access("/usr/bin/ztos-dictate", X_OK) == 0;
++}
++
+ static void osk_layout(struct zt_server *server) {
+ 	server->osk_base_dirty = true;
+ 	static const struct osk_key term[] = {
+@@ -7377,6 +7472,20 @@ static void osk_layout(struct zt_server *server) {
+         { NULL, "smiley", 0, false, ACT_EMOJI, 1 }, K(",", KEY_COMMA),
+         { "space", NULL, KEY_SPACE, false, ACT_CHAR, 4 }, K(".", KEY_DOT),
+         { NULL, "enter", KEY_ENTER, false, ACT_CHAR, 1 } };
++	/* the same rows with a key for dictation, when its helper is installed */
++	static const struct osk_key bottom_letters_mic[] = {
++		{ "&123", NULL, 0, false, ACT_PAGE, 1 },
++		{ NULL, "smiley", 0, false, ACT_EMOJI, 1 },
++		{ NULL, "mic", 0, false, ACT_DICTATE, 1 }, K(",", KEY_COMMA),
++		{ "space", NULL, KEY_SPACE, false, ACT_CHAR, 3 }, K(".", KEY_DOT),
++		{ NULL, "enter", KEY_ENTER, false, ACT_CHAR, 1 } };
++	static const struct osk_key bottom_symbols_mic[] = {
++		{ "abc", NULL, 0, false, ACT_PAGE, 1 },
++		{ NULL, "smiley", 0, false, ACT_EMOJI, 1 },
++		{ NULL, "mic", 0, false, ACT_DICTATE, 1 }, K(",", KEY_COMMA),
++		{ "space", NULL, KEY_SPACE, false, ACT_CHAR, 3 }, K(".", KEY_DOT),
++		{ NULL, "enter", KEY_ENTER, false, ACT_CHAR, 1 } };
++	bool mic = !server->auth_active && dictate_available();
+ 	server->n_keys = 0;
+ 	double y = KEY_GAP;
+ 	if (server->osk_terminal) {
+@@ -7401,12 +7510,14 @@ static void osk_layout(struct zt_server *server) {
+         osk_row(server, s1, 10, y, server->key_height, 0);
+ 		osk_row(server, s2, 10, y + server->key_height, server->key_height, 0);
+ 		osk_row(server, s3, 10, y + 2 * server->key_height, server->key_height, 0);
+-		osk_grid_row(server, bottom_symbols, 6, y + 3 * server->key_height);
++		if (mic) osk_grid_row(server, bottom_symbols_mic, 7, y + 3 * server->key_height);
++		else osk_grid_row(server, bottom_symbols, 6, y + 3 * server->key_height);
+ 	} else {
+ 		osk_row(server, l1, 10, y, server->key_height, 0);
+ 		osk_grid_row(server, l2, 9, y + server->key_height);
+ 		osk_grid_row(server, l3, 9, y + 2 * server->key_height);
+-		osk_grid_row(server, bottom_letters, 6, y + 3 * server->key_height);
++		if (mic) osk_grid_row(server, bottom_letters_mic, 7, y + 3 * server->key_height);
++		else osk_grid_row(server, bottom_letters, 6, y + 3 * server->key_height);
+ 	}
+ 	server->osk_h = y + 4 * server->key_height;
+ }
+@@ -7466,7 +7577,8 @@ static void draw_osk(struct zt_server *server) {
+ 			struct osk_key *key = &server->keys[i];
+ 			bool latched = (key->action == ACT_SHIFT && server->osk_shift) ||
+ 				(key->action == ACT_CTRL && server->osk_ctrl) ||
+-				(key->action == ACT_ALT && server->osk_alt);
++				(key->action == ACT_ALT && server->osk_alt) ||
++				(key->action == ACT_DICTATE && server->dictate_pid > 0);
+ 			bool letter = key->label && strlen(key->label) == 1;
+ 			if (latched) {
+ 				set_rgb(bcr, server->accent);
+@@ -7626,6 +7738,7 @@ static void osk_show(struct zt_server *server, bool visible) {
+ 		server->osk_symbols = false;
+ 		server->osk_emoji = false;
+ 		server->key_prefix[0] = 0;
++		dictate_stop(server);
+ 	}
+ 	animate(server, &server->osk_slide, visible ? 1.0f : 0.0f, OSK_MS, 0, false);
+ 	if (!visible) {
+@@ -7828,7 +7941,106 @@ static void waydroid_power_request(const char *state) {
  	}
  }
  
@@ -2630,7 +2740,7 @@ index c4b19f4..a0538c6 100644
      bg_reload();
      if (toplevel) toplevel->background_hidden = false;
  	struct zt_toplevel *t, *previous = server->shown;
-@@ -8301,6 +8469,39 @@ static void launch_cmd(struct zt_server *server, const char *cmd) {
+@@ -8301,6 +8513,39 @@ static void launch_cmd(struct zt_server *server, const char *cmd) {
  	launch(server, cmd);
  }
  
@@ -2670,7 +2780,7 @@ index c4b19f4..a0538c6 100644
  /* Start a helper and do not wait for it: nothing here may block a frame. */
  static void run_detached(const char *program, const char *a1, const char *a2, const char *a3) {
  	/* nested, these would act on the desktop (nmcli, wpctl, systemctl reboot,
-@@ -8455,8 +8656,17 @@ static void shade_activate(struct zt_server *server, int index) {
+@@ -8455,8 +8700,17 @@ static void shade_activate(struct zt_server *server, int index) {
  		break;
  	default:
  		if (index >= 20 && index - 20 < server->n_notes) {
@@ -2690,7 +2800,140 @@ index c4b19f4..a0538c6 100644
  			server->notes_dirty = true;
  			draw_shade(server);
  			damage(server);
-@@ -9186,6 +9396,7 @@ static void xdg_toplevel_map(struct wl_listener *listener, void *data) {
+@@ -9022,6 +9276,122 @@ static void hyper_tap(struct zt_server *server, double x, double y) {
+ 	}
+ }
+ 
++/* ---- dictation ------------------------------------------------------------- */
++
++/* The program ztos-dictate listens to the microphone and writes lines to its
++ * standard output: "P text" for words that may still change and "C text" for
++ * final ones. They go to the focused text field as preedit and as committed
++ * text. SIGTERM makes it write what is left and exit. The shell knows nothing
++ * of the recognizer behind it. */
++static void dictate_text(struct zt_server *server, char kind, const char *text) {
++	struct zt_text_input *ti;
++	wl_list_for_each(ti, &server->text_inputs, link) {
++		if (!ti->input->current_enabled || !ti->input->focused_surface ||
++				ti->input->focused_surface != server->seat->keyboard_state.focused_surface) continue;
++		if (kind == 'P') {
++			int len = (int)strlen(text);
++			wlr_text_input_v3_send_preedit_string(ti->input, len ? text : NULL, len, len);
++		} else {
++			char spaced[sizeof(server->dictate_buf) + 2];
++			snprintf(spaced, sizeof(spaced), "%s ", text);
++			wlr_text_input_v3_send_preedit_string(ti->input, NULL, 0, 0);
++			if (text[0]) wlr_text_input_v3_send_commit_string(ti->input, spaced);
++		}
++		wlr_text_input_v3_send_done(ti->input);
++		return;
++	}
++	/* an app that takes keys only (ours do): final words as key presses, the
++	 * characters our US keys have */
++	if (kind != 'C' || !text[0] || !server->shown || server->auth_active) return;
++	for (const char *c = text; ; c++) {
++		uint32_t want = *c ? (unsigned char)*c : ' ';
++		for (uint32_t code = KEY_1; want < 0x7f && code <= KEY_SPACE; code++) {
++			const xkb_keysym_t *syms = NULL;
++			int level = -1;
++			for (int l = 0; l < 2 && level < 0; l++) {
++				if (xkb_keymap_key_get_syms_by_level(server->vkbd.keymap, code + 8, 0, l, &syms) == 1 &&
++						xkb_keysym_to_utf32(syms[0]) == want) level = l;
++			}
++			if (level >= 0) {
++				vkbd_send(server, code, level == 1);
++				break;
++			}
++		}
++		if (!*c) break;
++	}
++}
++
++static int dictate_readable(int fd, uint32_t mask, void *data) {
++	struct zt_server *server = data;
++	ssize_t n = read(fd, server->dictate_buf + server->dictate_len,
++		sizeof(server->dictate_buf) - 1 - server->dictate_len);
++	if (n < 0 && (errno == EAGAIN || errno == EINTR)) return 0;
++	if (n > 0) {
++		server->dictate_len += n;
++		server->dictate_buf[server->dictate_len] = 0;
++		char *line = server->dictate_buf, *end;
++		while ((end = strchr(line, '\n'))) {
++			*end = 0;
++			if (line[0] && line[1] == ' ') dictate_text(server, line[0], line + 2);
++			line = end + 1;
++		}
++		server->dictate_len = strlen(line);
++		memmove(server->dictate_buf, line, server->dictate_len + 1);
++		if (server->dictate_len == sizeof(server->dictate_buf) - 1) server->dictate_len = 0;	/* no line is that long */
++		return 0;
++	}
++	/* it has exited */
++	wl_event_source_remove(server->dictate_source);
++	server->dictate_source = NULL;
++	close(fd);
++	server->dictate_pid = 0;
++	server->dictate_len = 0;
++	dictate_text(server, 'P', "");
++	wlr_log(WLR_INFO, "dictation: off");
++	server->osk_base_dirty = true;
++	if (server->osk_visible) {
++		draw_osk(server);
++		damage(server);
++	}
++	return 0;
++}
++
++static void dictate_stop(struct zt_server *server) {
++	if (server->dictate_pid > 0) kill(server->dictate_pid, SIGTERM);
++}
++
++static void dictate_toggle(struct zt_server *server) {
++	if (server->dictate_pid > 0) {
++		dictate_stop(server);
++		return;
++	}
++	int fds[2];
++	if (pipe2(fds, O_CLOEXEC | O_NONBLOCK) < 0) return;
++	pid_t pid = fork();
++	if (pid == 0) {
++		setsid();
++		signal(SIGCHLD, SIG_DFL);
++		fcntl(fds[1], F_SETFL, 0);
++		dup2(fds[1], STDOUT_FILENO);
++		int input = open("/dev/null", O_RDONLY);
++		if (input >= 0) { dup2(input, STDIN_FILENO); if (input > 2) close(input); }
++		close_inherited();
++		execlp("ztos-dictate", "ztos-dictate", (char *)NULL);
++		_exit(127);
++	}
++	close(fds[1]);
++	if (pid < 0) {
++		close(fds[0]);
++		return;
++	}
++	server->dictate_pid = pid;
++	server->dictate_len = 0;
++	server->dictate_source = wl_event_loop_add_fd(server->loop, fds[0], WL_EVENT_READABLE,
++		dictate_readable, server);
++	server->osk_base_dirty = true;
++	wlr_log(WLR_INFO, "dictation: on");
++}
++
+ static void keyboard_sound(struct zt_server *server, const struct osk_key *key) {
+     if (!server->key_sound) return;
+     ui_sound(server, key->keycode == KEY_SPACE ? UIS_SPACE :
+@@ -9062,6 +9432,9 @@ static void osk_activate(struct zt_server *server, int index) {
+ 		server->osk_shift = false;
+ 		osk_layout(server);
+ 		break;
++	case ACT_DICTATE:
++		dictate_toggle(server);
++		break;
+ 	case ACT_PAGE:
+ 		server->osk_emoji = false;
+ 		server->osk_symbols = !server->osk_symbols;
+@@ -9186,6 +9559,7 @@ static void xdg_toplevel_map(struct wl_listener *listener, void *data) {
  		}
  	}
  	if (matches || !server->pending_command[0]) show_toplevel(server, toplevel);
@@ -2698,7 +2941,7 @@ index c4b19f4..a0538c6 100644
  }
  
  /* Waking Android takes its window in front away for a moment: its composer
-@@ -9248,6 +9459,7 @@ static void xdg_toplevel_unmap(struct wl_listener *listener, void *data) {
+@@ -9248,6 +9622,7 @@ static void xdg_toplevel_unmap(struct wl_listener *listener, void *data) {
  		show_toplevel(server, NULL);
  		server->leaving = NULL;	/* its buffer is gone: nothing to swing out */
  	}
@@ -2706,7 +2949,7 @@ index c4b19f4..a0538c6 100644
  	damage(server);
  }
  
-@@ -9897,6 +10109,9 @@ static void edit_end(struct zt_server *server) {
+@@ -9897,6 +10272,9 @@ static void edit_end(struct zt_server *server) {
  	if (server->edit >= 0 && server->edit < server->n_tiles) {
  		server->tiles[server->edit].held = false;
  	}
@@ -2716,7 +2959,7 @@ index c4b19f4..a0538c6 100644
  	server->drag_touch = NULL;
  	server->moving = true;
  	animate(server, &server->edit_t, 0.0f, EDIT_MS, 0, false);
-@@ -10946,6 +11161,8 @@ static void screen_set(struct zt_server *server, bool on) {
+@@ -10946,6 +11324,8 @@ static void screen_set(struct zt_server *server, bool on) {
  		wlr_buffer_unlock(wake);
  	}
  	server->screen_on = on;
@@ -2725,7 +2968,7 @@ index c4b19f4..a0538c6 100644
  	if (demoloop_active()) {
  		char path[256];
  		FILE *state = fopen(runtime_file(path, sizeof(path), "ztos-demoloop.screen"), "w");
-@@ -11017,10 +11234,22 @@ static bool waydroid_keeps_screen_on(struct zt_server *server) {
+@@ -11017,10 +11397,22 @@ static bool waydroid_keeps_screen_on(struct zt_server *server) {
  	return age >= 0 && age < 40;
  }
  
@@ -2749,7 +2992,7 @@ index c4b19f4..a0538c6 100644
  			/* look again soon: the screen sleeps once the app lets go */
  			wl_event_source_timer_update(server->idle_timer, 15000);
  			return 0;
-@@ -11476,7 +11705,17 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
+@@ -11476,7 +11868,17 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
  		return;
  	}
  	if (!server->screen_on) {
@@ -2768,7 +3011,7 @@ index c4b19f4..a0538c6 100644
  	}
      if (!server->locked && server->android_compiling && server->pending_pid > 0 && !server->shown) {
          float mid = STATUS_H + (server->height - STATUS_H - NAV_H) / 2.0f;
-@@ -11634,10 +11873,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
+@@ -11634,10 +12036,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
  		return;
  	}
  	if (server->toast_y > 0.5f && y < TOAST_H) {
@@ -2781,7 +3024,7 @@ index c4b19f4..a0538c6 100644
  		return;
  	}
  	if (server->call_over_lock && server->shown && server->shown->mapped &&
-@@ -11918,7 +12157,45 @@ static int drag_axis(double dx, double dy) {
+@@ -11918,7 +12320,45 @@ static int drag_axis(double dx, double dy) {
  	return len < 18 ? 0 : 1;	/* flat, and far enough to be sure: across */
  }
  
@@ -2827,7 +3070,7 @@ index c4b19f4..a0538c6 100644
  	struct touch_point *p = touch_find(server, id, false);
  	if (!p) {
  		return;
-@@ -12085,8 +12362,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
+@@ -12085,8 +12525,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
  			break;
  		}
  		if (p->dragging) {
@@ -2841,7 +3084,7 @@ index c4b19f4..a0538c6 100644
  			break;
  		}
  		if (p->index >= 0) {
-@@ -12219,11 +12499,25 @@ static void unlock_now(struct zt_server *server) {
+@@ -12219,11 +12662,25 @@ static void unlock_now(struct zt_server *server) {
  }
  
  static void touch_end(struct zt_server *server, int32_t id, uint32_t time, bool cancelled) {
@@ -2867,7 +3110,7 @@ index c4b19f4..a0538c6 100644
  	case ROLE_RETRO:
  		if (server->dm) {
  			dm_launcher_touch(server->dm, cancelled ? DM_TOUCH_CANCEL : DM_TOUCH_UP,
-@@ -13021,6 +13315,8 @@ static void ctl_command(struct zt_server *server, char *line) {
+@@ -13021,6 +13478,8 @@ static void ctl_command(struct zt_server *server, char *line) {
  			snprintf(a2, sizeof(a2), "%s", f[3]);
  		}
  		dialog_show(server, f[0], f[1], b1, a1, b2, a2);
@@ -2876,7 +3119,7 @@ index c4b19f4..a0538c6 100644
  	} else if (strncmp(line, "wifi_suspend on", 15) == 0) {
  		server->wifi_suspend = true;
  	} else if (strncmp(line, "wifi_suspend off", 16) == 0) {
-@@ -13210,6 +13506,15 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
+@@ -13210,6 +13669,15 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
  		return;
  	}
  	if (!server->screen_on) {
@@ -2892,7 +3135,7 @@ index c4b19f4..a0538c6 100644
  		return;
  	}
  	activity(server);
-@@ -15201,6 +15506,10 @@ int main(int argc, char *argv[]) {
+@@ -15201,6 +15669,10 @@ int main(int argc, char *argv[]) {
  	server.pin_timer = wl_event_loop_add_timer(server.loop, pin_tick, &server);
  	server.pin_pressed = -1;
  	server.shot_timer = wl_event_loop_add_timer(server.loop, power_alone, &server);
@@ -2903,7 +3146,7 @@ index c4b19f4..a0538c6 100644
  	server.shot_note_timer = wl_event_loop_add_timer(server.loop, screenshot_noted, &server);
  	server.shot_grab_timer = wl_event_loop_add_timer(server.loop, screenshot_grab, &server);
  	server.shot_pump_timer = wl_event_loop_add_timer(server.loop, screenshot_pump, &server);
-@@ -15219,6 +15528,7 @@ int main(int argc, char *argv[]) {
+@@ -15219,6 +15691,7 @@ int main(int argc, char *argv[]) {
  	server.home_flip_tile = -1;
  	modem_read(&server);
  	server.idle_notifier = wlr_idle_notifier_v1_create(server.wl_display);
