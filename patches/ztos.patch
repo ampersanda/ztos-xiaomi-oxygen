@@ -2118,7 +2118,7 @@ index 66dc8af..a248097 100644
  			touch_release();
  		}
 diff --git a/ztmetro/settings/ztsettings.c b/ztmetro/settings/ztsettings.c
-index 01184cd..a87482b 100644
+index 01184cd..e0fda60 100644
 --- a/ztmetro/settings/ztsettings.c
 +++ b/ztmetro/settings/ztsettings.c
 @@ -9,6 +9,7 @@
@@ -2146,7 +2146,15 @@ index 01184cd..a87482b 100644
  	ACT_WIFI_CONNECT,
  	ACT_WIFI_RESCAN,
  	ACT_WIFI_PASSWORD,	/* the box */
-@@ -237,6 +241,7 @@ static struct {
+@@ -131,6 +135,7 @@ enum action {
+ 	ACT_NAV_ICON,
+ 	ACT_KEY_HEIGHT,
+ 	ACT_KEY_SOUND,
++	ACT_DICTATE_LANG,
+ 	ACT_MOBILE_DATA,
+ 	ACT_ROAMING,
+ 	ACT_NETWORK_MODE,
+@@ -237,6 +242,7 @@ static struct {
  
  	bool wifi_on, wifi_loading;
  	bool wifi_suspend;
@@ -2154,7 +2162,7 @@ index 01184cd..a87482b 100644
  	struct network networks[MAX_NETWORKS];
  	int n_networks;
  	char wifi_status[96];
-@@ -621,6 +626,8 @@ static void config_load(void) {
+@@ -621,6 +627,8 @@ static void config_load(void) {
  			else if (t <= 180) app.timeout_idx = 2;
  			else if (t <= 300) app.timeout_idx = 3;
  			else app.timeout_idx = 4;
@@ -2163,7 +2171,7 @@ index 01184cd..a87482b 100644
  		} else if (strcmp(key, "wifi_suspend") == 0) {
  			app.wifi_suspend = strcmp(val, "on") == 0 || strcmp(val, "1") == 0;
  		}
-@@ -750,7 +757,7 @@ static void auto_load(void) {
+@@ -750,7 +758,7 @@ static void auto_load(void) {
  
  static void config_save(void) {
  	static const int timeouts[] = { 30, 60, 180, 300, 0 };
@@ -2172,7 +2180,7 @@ index 01184cd..a87482b 100644
  	struct { const char *key; char value[300]; bool written; } keys[N_KEYS] = {
  		{ .key = "accent" }, { .key = "columns" }, { .key = "haptics" },
  		{ .key = "brightness" }, { .key = "timeout" }, { .key = "demo_tiles" },
-@@ -787,6 +794,8 @@ static void config_save(void) {
+@@ -787,6 +795,8 @@ static void config_save(void) {
  	snprintf(keys[21 + N_HAPTIC_GROUPS].value, 32, "%s", app.style ? "dotmatrix" : "metro");
  	keys[22 + N_HAPTIC_GROUPS].key = "dotmatrix_palette";
  	snprintf(keys[22 + N_HAPTIC_GROUPS].value, 32, "%s", dm_palette_names[app.palette]);
@@ -2181,7 +2189,7 @@ index 01184cd..a87482b 100644
  	snprintf(keys[0].value, 32, "%s", ACCENTS[app.accent].name);
  	snprintf(keys[1].value, 32, "%d", app.columns);
  	snprintf(keys[2].value, 32, "%s", app.haptics ? "on" : "off");
-@@ -1071,6 +1080,7 @@ static void cell_load(void) {
+@@ -1071,6 +1081,7 @@ static void cell_load(void) {
  static int brightness_now(void);
  
  static bool lockpin_read(int *len, char *hash, size_t size);
@@ -2189,7 +2197,7 @@ index 01184cd..a87482b 100644
  
  static double draw_main(cairo_t *cr) {
  	double y = zmc_pivot_next(cr, "system", "applications", ACT_OPEN_PAGE, PAGE_APPS);
-@@ -1086,6 +1096,8 @@ static double draw_main(cairo_t *cr) {
+@@ -1086,6 +1097,8 @@ static double draw_main(cairo_t *cr) {
  		else snprintf(detail, sizeof(detail), "no password");
  		y = zmc_entry(cr, y, "lock screen", detail, ACT_OPEN_PAGE, PAGE_LOCK);
  	}
@@ -2198,7 +2206,7 @@ index 01184cd..a87482b 100644
  
  	/* the screen's real level: the config's is only where it last started,
  	 * and auto brightness moves on from it */
-@@ -2405,6 +2417,110 @@ static double draw_wifi_net(cairo_t *cr) {
+@@ -2405,6 +2418,110 @@ static double draw_wifi_net(cairo_t *cr) {
  	return y + 20;
  }
  
@@ -2309,7 +2317,7 @@ index 01184cd..a87482b 100644
  /* A network met for the first time: its password. */
  static double draw_wifi_join(cairo_t *cr) {
  	double y = zmc_header(cr, "sign in");
-@@ -2625,6 +2741,21 @@ static void typed(const char *text) {
+@@ -2625,6 +2742,21 @@ static void typed(const char *text) {
          date_note[0] = 0;
          return;
      }
@@ -2331,7 +2339,98 @@ index 01184cd..a87482b 100644
  	if (zmc.page == PAGE_WIFI_JOIN && wifi_typing) {
  		size_t len = strlen(wifi_password);
  		if (text[0] == '\b') {
-@@ -3307,6 +3438,7 @@ static double draw_lockscreen(cairo_t *cr) {
+@@ -3011,6 +3143,69 @@ static double draw_gpu(cairo_t *cr) {
+ 	return y + 60;
+ }
+ 
++/* Dictation (the microphone key of the keyboard) is the program ztos-dictate.
++ * Its models are named after their languages, as in id-ms.tzf, and it reads the
++ * language to listen for from ~/.config/ztos-dictate, else from /etc. */
++#define DICTATE_MODELS "/usr/local/share/ztos-dictate"
++static int dictate_langs(char langs[][16], int max) {
++	int n = 0;
++	DIR *dir = opendir(DICTATE_MODELS);
++	struct dirent *e;
++	while (dir && (e = readdir(dir))) {
++		char name[128];
++		char *dot = strstr(e->d_name, ".tzf");
++		if (!dot || dot[4]) continue;
++		snprintf(name, sizeof(name), "%.*s", (int)(dot - e->d_name), e->d_name);
++		for (char *save, *l = strtok_r(name, "-", &save); l && n < max; l = strtok_r(NULL, "-", &save)) {
++			snprintf(langs[n++], 16, "%s", l);
++		}
++	}
++	if (dir) closedir(dir);
++	return n;
++}
++
++static void dictate_lang_file(char *path, size_t size) {
++	snprintf(path, size, "%s/.config/ztos-dictate", getenv("HOME") ? getenv("HOME") : "");
++}
++
++static void dictate_lang(char *lang, size_t size) {
++	char path[300], word[16] = "";
++	dictate_lang_file(path, sizeof(path));
++	FILE *f = fopen(path, "r");
++	if (!f) f = fopen("/etc/ztos-dictate.conf", "r");
++	if (f) {
++		if (fscanf(f, "%15s", word) != 1) word[0] = 0;
++		fclose(f);
++	}
++	snprintf(lang, size, "%s", word);
++}
++
++static const char *dictate_lang_name(const char *lang) {
++	static const char *const names[][2] = { { "id", "Indonesian" }, { "ms", "Malay" }, { "en", "English" },
++		{ "es", "Spanish" }, { "it", "Italian" }, { "pt", "Portuguese" }, { "fr", "French" }, { "de", "German" },
++		{ "ru", "Russian" }, { "uk", "Ukrainian" }, { "ja", "Japanese" }, { "ko", "Korean" }, { "vi", "Vietnamese" },
++		{ "tr", "Turkish" }, { "nl", "Dutch" }, { "pl", "Polish" }, { "hi", "Hindi" }, { "th", "Thai" } };
++	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
++		if (!strcmp(lang, names[i][0])) return names[i][1];
++	}
++	return lang;
++}
++
++/* a tap on the row: the next language of the installed models */
++static void dictate_lang_next(void) {
++	char langs[32][16], now[16], path[300];
++	int n = dictate_langs(langs, 32), at = -1;
++	if (n == 0) return;
++	dictate_lang(now, sizeof(now));
++	for (int i = 0; i < n; i++) if (!strcmp(langs[i], now)) at = i;
++	dictate_lang_file(path, sizeof(path));
++	FILE *f = fopen(path, "w");
++	if (f) {
++		fprintf(f, "%s\n", langs[(at + 1) % n]);
++		fclose(f);
++	}
++}
++
+ static double draw_keyboard(cairo_t *cr) {
+ 	double y = zmc_header(cr, "keyboard");
+     char height[64];
+@@ -3031,8 +3226,19 @@ static double draw_keyboard(cairo_t *cr) {
+ 	zmc_text(cr, "Keyboard layout", FONT_REGULAR, 13, MARGIN, y, 0);
+ 	cairo_set_source_rgb(cr, 1, 1, 1);
+ 	zmc_text(cr, "English (United States)", FONT_REGULAR, 15, MARGIN, y + 20, 0);
++	y += 60;
+ 
+-	return y + 60;
++	char langs[32][16], lang[16];
++	if (dictate_langs(langs, 32) > 0) {	/* dictation is installed */
++		dictate_lang(lang, sizeof(lang));
++		cairo_set_source_rgb(cr, 1, 1, 1);
++		zmc_text(cr, "Dictation language", FONT_SEMILIGHT, 21, MARGIN, y, 0);
++		cairo_set_source_rgb(cr, 0.6, 0.6, 0.6);
++		zmc_text(cr, dictate_lang_name(lang), FONT_REGULAR, 13.5, MARGIN, y + 28, 0);
++		zmc_add_hit(0, y - 4, zmc.width, 56, ACT_DICTATE_LANG, 0);
++		y += 68;
++	}
++	return y;
+ }
+ 
+ /* What is felt, and how strongly. The shell plays every pulse (it has the
+@@ -3307,6 +3513,7 @@ static double draw_lockscreen(cairo_t *cr) {
  	bool on = lockpin_read(&len, NULL, 0);
  	char detail[128];
  	if (lp_step == LP_IDLE) {
@@ -2339,7 +2438,7 @@ index 01184cd..a87482b 100644
  		if (on) snprintf(detail, sizeof(detail), "on, %d digits", len);
  		else snprintf(detail, sizeof(detail), "off: a swipe unlocks the phone");
  		y = zmc_field(cr, y, "Password", detail);
-@@ -3404,6 +3536,7 @@ static double render_page_content(cairo_t *cr, int p) {
+@@ -3404,6 +3611,7 @@ static double render_page_content(cairo_t *cr, int p) {
  	case PAGE_BOOST: return draw_boost(cr);
  	case PAGE_DEV: return draw_dev(cr);
  	case PAGE_LOCK: return draw_lockscreen(cr);
@@ -2347,7 +2446,7 @@ index 01184cd..a87482b 100644
  	case PAGE_MAIN: return draw_main(cr);
  	case PAGE_APPS: return draw_apps(cr);
  	case PAGE_INSTALLED_APPS: return draw_installed_apps(cr);
-@@ -3678,6 +3811,28 @@ static void activate(int action, int arg) {
+@@ -3678,6 +3886,28 @@ static void activate(int action, int arg) {
  		app.haptics = !app.haptics;
  		config_save();
  		break;
@@ -2376,7 +2475,17 @@ index 01184cd..a87482b 100644
  	case ACT_BT_POWER:
  		bt.on = !bt.on;
  		bt.status[0] = 0;
-@@ -4361,7 +4516,7 @@ static const struct { const char *name; enum page page; } pages[] = {
+@@ -3955,6 +4185,9 @@ static void activate(int action, int arg) {
+ 			pipe_tell(runtime_file(ctl, sizeof(ctl), "ztmetro.ctl"), "restart\n");
+ 		}
+ 		break;
++	case ACT_DICTATE_LANG:
++		dictate_lang_next();
++		break;
+ 	case ACT_KEY_SOUND:
+ 		app.key_sound = !app.key_sound;
+ 		config_save();
+@@ -4361,7 +4594,7 @@ static const struct { const char *name; enum page page; } pages[] = {
  	{ "wifi", PAGE_WIFI }, { "bluetooth", PAGE_BLUETOOTH }, { "mobile", PAGE_MOBILE }, { "audio", PAGE_AUDIO },
  	{ "battery", PAGE_BATTERY }, { "cpu", PAGE_CPU }, { "vm", PAGE_VM },
  	{ "gpu", PAGE_GPU }, { "keyboard", PAGE_KEYBOARD }, { "about", PAGE_ABOUT },
@@ -2386,7 +2495,7 @@ index 01184cd..a87482b 100644
  
  static int page_named(const char *name) {
 diff --git a/ztmetro/ztmetro.c b/ztmetro/ztmetro.c
-index c4b19f4..bdc15c8 100644
+index c4b19f4..9ac37bb 100644
 --- a/ztmetro/ztmetro.c
 +++ b/ztmetro/ztmetro.c
 @@ -89,6 +89,7 @@
@@ -2800,7 +2909,7 @@ index c4b19f4..bdc15c8 100644
  			server->notes_dirty = true;
  			draw_shade(server);
  			damage(server);
-@@ -9022,6 +9276,122 @@ static void hyper_tap(struct zt_server *server, double x, double y) {
+@@ -9022,6 +9276,133 @@ static void hyper_tap(struct zt_server *server, double x, double y) {
  	}
  }
  
@@ -2828,9 +2937,20 @@ index c4b19f4..bdc15c8 100644
 +		wlr_text_input_v3_send_done(ti->input);
 +		return;
 +	}
++	if (kind != 'C' || !text[0] || server->auth_active) return;	/* a password is not for saying aloud */
++	/* the shell's own search boxes: the words as their keys */
++	if (server->hyper || (!server->shown && server->searching)) {
++		for (const char *c = text; *c; c++) {	/* letters, digits and spaces: a search has no use for the rest */
++			char label[2] = { (char)tolower((unsigned char)*c), 0 };
++			struct osk_key key = { .label = label, .keycode = *c == ' ' ? KEY_SPACE : 0 };
++			if (!isalnum((unsigned char)*c) && *c != ' ') continue;
++			if (server->hyper) hyper_key(server, &key); else search_key(server, &key);
++		}
++		return;
++	}
 +	/* an app that takes keys only (ours do): final words as key presses, the
 +	 * characters our US keys have */
-+	if (kind != 'C' || !text[0] || !server->shown || server->auth_active) return;
++	if (!server->shown) return;
 +	for (const char *c = text; ; c++) {
 +		uint32_t want = *c ? (unsigned char)*c : ' ';
 +		for (uint32_t code = KEY_1; want < 0x7f && code <= KEY_SPACE; code++) {
@@ -2923,7 +3043,7 @@ index c4b19f4..bdc15c8 100644
  static void keyboard_sound(struct zt_server *server, const struct osk_key *key) {
      if (!server->key_sound) return;
      ui_sound(server, key->keycode == KEY_SPACE ? UIS_SPACE :
-@@ -9062,6 +9432,9 @@ static void osk_activate(struct zt_server *server, int index) {
+@@ -9062,6 +9443,9 @@ static void osk_activate(struct zt_server *server, int index) {
  		server->osk_shift = false;
  		osk_layout(server);
  		break;
@@ -2933,7 +3053,7 @@ index c4b19f4..bdc15c8 100644
  	case ACT_PAGE:
  		server->osk_emoji = false;
  		server->osk_symbols = !server->osk_symbols;
-@@ -9186,6 +9559,7 @@ static void xdg_toplevel_map(struct wl_listener *listener, void *data) {
+@@ -9186,6 +9570,7 @@ static void xdg_toplevel_map(struct wl_listener *listener, void *data) {
  		}
  	}
  	if (matches || !server->pending_command[0]) show_toplevel(server, toplevel);
@@ -2941,7 +3061,7 @@ index c4b19f4..bdc15c8 100644
  }
  
  /* Waking Android takes its window in front away for a moment: its composer
-@@ -9248,6 +9622,7 @@ static void xdg_toplevel_unmap(struct wl_listener *listener, void *data) {
+@@ -9248,6 +9633,7 @@ static void xdg_toplevel_unmap(struct wl_listener *listener, void *data) {
  		show_toplevel(server, NULL);
  		server->leaving = NULL;	/* its buffer is gone: nothing to swing out */
  	}
@@ -2949,7 +3069,7 @@ index c4b19f4..bdc15c8 100644
  	damage(server);
  }
  
-@@ -9897,6 +10272,9 @@ static void edit_end(struct zt_server *server) {
+@@ -9897,6 +10283,9 @@ static void edit_end(struct zt_server *server) {
  	if (server->edit >= 0 && server->edit < server->n_tiles) {
  		server->tiles[server->edit].held = false;
  	}
@@ -2959,7 +3079,7 @@ index c4b19f4..bdc15c8 100644
  	server->drag_touch = NULL;
  	server->moving = true;
  	animate(server, &server->edit_t, 0.0f, EDIT_MS, 0, false);
-@@ -10946,6 +11324,8 @@ static void screen_set(struct zt_server *server, bool on) {
+@@ -10946,6 +11335,8 @@ static void screen_set(struct zt_server *server, bool on) {
  		wlr_buffer_unlock(wake);
  	}
  	server->screen_on = on;
@@ -2968,7 +3088,7 @@ index c4b19f4..bdc15c8 100644
  	if (demoloop_active()) {
  		char path[256];
  		FILE *state = fopen(runtime_file(path, sizeof(path), "ztos-demoloop.screen"), "w");
-@@ -11017,10 +11397,22 @@ static bool waydroid_keeps_screen_on(struct zt_server *server) {
+@@ -11017,10 +11408,22 @@ static bool waydroid_keeps_screen_on(struct zt_server *server) {
  	return age >= 0 && age < 40;
  }
  
@@ -2992,7 +3112,7 @@ index c4b19f4..bdc15c8 100644
  			/* look again soon: the screen sleeps once the app lets go */
  			wl_event_source_timer_update(server->idle_timer, 15000);
  			return 0;
-@@ -11476,7 +11868,17 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
+@@ -11476,7 +11879,17 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
  		return;
  	}
  	if (!server->screen_on) {
@@ -3011,7 +3131,7 @@ index c4b19f4..bdc15c8 100644
  	}
      if (!server->locked && server->android_compiling && server->pending_pid > 0 && !server->shown) {
          float mid = STATUS_H + (server->height - STATUS_H - NAV_H) / 2.0f;
-@@ -11634,10 +12036,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
+@@ -11634,10 +12047,10 @@ static void touch_begin(struct zt_server *server, int32_t id, double x, double y
  		return;
  	}
  	if (server->toast_y > 0.5f && y < TOAST_H) {
@@ -3024,7 +3144,7 @@ index c4b19f4..bdc15c8 100644
  		return;
  	}
  	if (server->call_over_lock && server->shown && server->shown->mapped &&
-@@ -11918,7 +12320,45 @@ static int drag_axis(double dx, double dy) {
+@@ -11918,7 +12331,45 @@ static int drag_axis(double dx, double dy) {
  	return len < 18 ? 0 : 1;	/* flat, and far enough to be sure: across */
  }
  
@@ -3070,7 +3190,7 @@ index c4b19f4..bdc15c8 100644
  	struct touch_point *p = touch_find(server, id, false);
  	if (!p) {
  		return;
-@@ -12085,8 +12525,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
+@@ -12085,8 +12536,11 @@ static void touch_update(struct zt_server *server, int32_t id, double x, double
  			break;
  		}
  		if (p->dragging) {
@@ -3084,7 +3204,7 @@ index c4b19f4..bdc15c8 100644
  			break;
  		}
  		if (p->index >= 0) {
-@@ -12219,11 +12662,25 @@ static void unlock_now(struct zt_server *server) {
+@@ -12219,11 +12673,25 @@ static void unlock_now(struct zt_server *server) {
  }
  
  static void touch_end(struct zt_server *server, int32_t id, uint32_t time, bool cancelled) {
@@ -3110,7 +3230,7 @@ index c4b19f4..bdc15c8 100644
  	case ROLE_RETRO:
  		if (server->dm) {
  			dm_launcher_touch(server->dm, cancelled ? DM_TOUCH_CANCEL : DM_TOUCH_UP,
-@@ -13021,6 +13478,8 @@ static void ctl_command(struct zt_server *server, char *line) {
+@@ -13021,6 +13489,8 @@ static void ctl_command(struct zt_server *server, char *line) {
  			snprintf(a2, sizeof(a2), "%s", f[3]);
  		}
  		dialog_show(server, f[0], f[1], b1, a1, b2, a2);
@@ -3119,7 +3239,7 @@ index c4b19f4..bdc15c8 100644
  	} else if (strncmp(line, "wifi_suspend on", 15) == 0) {
  		server->wifi_suspend = true;
  	} else if (strncmp(line, "wifi_suspend off", 16) == 0) {
-@@ -13210,6 +13669,15 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
+@@ -13210,6 +13680,15 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
  		return;
  	}
  	if (!server->screen_on) {
@@ -3135,7 +3255,7 @@ index c4b19f4..bdc15c8 100644
  		return;
  	}
  	activity(server);
-@@ -15201,6 +15669,10 @@ int main(int argc, char *argv[]) {
+@@ -15201,6 +15680,10 @@ int main(int argc, char *argv[]) {
  	server.pin_timer = wl_event_loop_add_timer(server.loop, pin_tick, &server);
  	server.pin_pressed = -1;
  	server.shot_timer = wl_event_loop_add_timer(server.loop, power_alone, &server);
@@ -3146,7 +3266,7 @@ index c4b19f4..bdc15c8 100644
  	server.shot_note_timer = wl_event_loop_add_timer(server.loop, screenshot_noted, &server);
  	server.shot_grab_timer = wl_event_loop_add_timer(server.loop, screenshot_grab, &server);
  	server.shot_pump_timer = wl_event_loop_add_timer(server.loop, screenshot_pump, &server);
-@@ -15219,6 +15691,7 @@ int main(int argc, char *argv[]) {
+@@ -15219,6 +15702,7 @@ int main(int argc, char *argv[]) {
  	server.home_flip_tile = -1;
  	modem_read(&server);
  	server.idle_notifier = wlr_idle_notifier_v1_create(server.wl_display);

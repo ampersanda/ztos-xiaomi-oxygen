@@ -1,7 +1,8 @@
 #!/bin/bash
 # Run on the phone as root. Builds and installs dictation: the program ztos-dictate, which the
-# keyboard of the shell starts from its microphone key, and the model for one language.
-#   install.sh [LANGUAGE]    LANGUAGE is a code that tinyasr has a model for, id when left out
+# keyboard of the shell starts from its microphone key, and the models for the languages.
+#   install.sh [LANGUAGE...]    codes that tinyasr has a model for, id when left out. The first
+#                               one is the language of a new user, Settings changes it per user
 #   install.sh remove
 # The build needs the Rust compiler. The script installs the package and takes it off again
 # when the package was not there before.
@@ -18,7 +19,8 @@ if [ "${1:-}" = remove ]; then
   echo "removed, the key goes away when the keyboard opens the next time"
   exit 0
 fi
-lang=${1:-$(cut -d' ' -f1 $conf 2> /dev/null || true)}; lang=${lang:-id}
+[ $# -gt 0 ] || set -- $(cut -d' ' -f1 $conf 2> /dev/null || true)
+[ $# -gt 0 ] || set -- id
 
 # the sources without the models, which are 1.3 GB for all languages
 if [ ! -d $t/.git ]; then
@@ -28,8 +30,12 @@ fi
 git -C $t cat-file -e "$commit^{commit}" 2> /dev/null || git -C $t fetch -q --depth 1 --filter=blob:none origin $commit
 git -C $t reset -q --hard $commit
 # a model file is named after its languages, as in id-ms.tzf.gz
-model=$(git -C $t ls-tree --name-only $commit models/ | sed 's|^models/||' | grep -E "(^|-)$lang(-[^.]*)?\.tzf\.gz$" | head -1 || true)
-[ -n "$model" ] || { echo "tinyasr has no model for the language $lang" >&2; exit 1; }
+models=
+for lang in "$@"; do
+  model=$(git -C $t ls-tree --name-only $commit models/ | sed 's|^models/||' | grep -E "(^|-)$lang(-[^.]*)?\.tzf\.gz$" | head -1 || true)
+  [ -n "$model" ] || { echo "tinyasr has no model for the language $lang" >&2; exit 1; }
+  models="$models $model"
+done
 
 had_rust=1; command -v cargo > /dev/null || { had_rust=0; pacman -S --noconfirm --needed rust; }
 (cd $t && RUSTFLAGS="-C target-cpu=native" cargo build --release --features c-api)
@@ -37,10 +43,11 @@ cc -O2 -Wall -I$t/include -o $t/ztos-dictate ztos-dictate.c $t/target/release/li
 [ $had_rust = 1 ] || pacman -Rns --noconfirm rust
 
 mkdir -p $share
-rm -f $share/*.tzf
-git -C $t show $commit:models/$model | gunzip > $share/${model%.gz}
+for model in $models; do
+  [ -s $share/${model%.gz} ] || { git -C $t show $commit:models/$model | gunzip > $share/${model%.gz}.new; mv $share/${model%.gz}.new $share/${model%.gz}; }
+done
 git -C $t show $commit:models/silero_vad.onnx.gz | gunzip > $share/silero_vad.onnx
-echo "$lang $share/${model%.gz}" > $conf
+echo "$1" > $conf
 install -m755 $t/ztos-dictate /usr/local/bin/ztos-dictate
 rm -rf $t/target
-echo "installed for the language $lang, the keyboard has a microphone key when it opens the next time"
+echo "installed for $*, the keyboard has a microphone key when it opens the next time"

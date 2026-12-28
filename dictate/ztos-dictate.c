@@ -2,13 +2,14 @@
  *
  * Writes lines to standard output: "P text" for words that may still change, "C text" for final ones.
  * SIGTERM or SIGINT stops the recording, the rest of the text follows, then the program exits.
- * The settings are one line in /etc/ztos-dictate.conf: the language code and the model file, e.g.
- *     id /usr/local/share/ztos-dictate/id-ms.tzf
+ * The language to listen for is the first word of ~/.config/ztos-dictate (Settings writes that file), else of
+ * /etc/ztos-dictate.conf. Its model is the file in /usr/local/share/ztos-dictate named after it, as in id-ms.tzf.
  * The recognizer is tinyasr (https://github.com/dkaraush/tinyasr), linked in, so this program is under the
  * same license.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
@@ -20,7 +21,8 @@
 #include "tinyasr.h"
 
 #define CONF "/etc/ztos-dictate.conf"
-#define VAD "/usr/local/share/ztos-dictate/silero_vad.onnx"
+#define MODELS "/usr/local/share/ztos-dictate"
+#define VAD MODELS "/silero_vad.onnx"
 #define MAX_SECONDS 300 /* a forgotten microphone does not stay on */
 
 static pid_t recorder;
@@ -87,13 +89,26 @@ static void events(const char *json) {
 }
 
 int main(void) {
-    char lang[32] = "", model[512] = "", err[512] = "";
-    FILE *conf = fopen(CONF, "r");
-    if (!conf || fscanf(conf, "%31s %511s", lang, model) != 2) {
-        fprintf(stderr, "ztos-dictate: %s needs a line with a language code and a model file\n", CONF);
+    char lang[32] = "", model[512] = "", err[512] = "", own[512];
+    snprintf(own, sizeof own, "%s/.config/ztos-dictate", getenv("HOME") ? getenv("HOME") : "");
+    FILE *conf = fopen(own, "r");
+    if (!conf) conf = fopen(CONF, "r");
+    if (!conf || fscanf(conf, "%31s", lang) != 1) {
+        fprintf(stderr, "ztos-dictate: %s needs a language code\n", CONF);
         return 2;
     }
     fclose(conf);
+    DIR *dir = opendir(MODELS);
+    for (struct dirent *e; dir && !model[0] && (e = readdir(dir));) { /* id is in id-ms.tzf */
+        char name[256], *dot = strstr(e->d_name, ".tzf"), *save;
+        if (!dot || dot[4]) continue;
+        snprintf(name, sizeof name, "%.*s", (int)(dot - e->d_name), e->d_name);
+        for (char *l = strtok_r(name, "-", &save); l; l = strtok_r(NULL, "-", &save)) {
+            if (!strcmp(l, lang)) snprintf(model, sizeof model, "%s/%s", MODELS, e->d_name);
+        }
+    }
+    if (dir) closedir(dir);
+    if (!model[0]) { fprintf(stderr, "ztos-dictate: no model for the language %s in %s\n", lang, MODELS); return 2; }
     tinyasr_models *m = tinyasr_load_file(model, VAD, err, sizeof err);
     if (!m) { fprintf(stderr, "ztos-dictate: %s\n", err); return 1; }
     tinyasr_set_threads(m, 2);
