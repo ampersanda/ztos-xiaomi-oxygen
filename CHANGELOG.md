@@ -19,6 +19,7 @@
 - The volume buttons work with the screen off while sound plays
 - The phone can now be updated without a new image. The script `update.sh` runs on the phone and installs what changed in this repository since the last run
 - The keyboard has a microphone key for dictation after `dictate/install.sh` has run on the phone. The speech is recognized on the phone by tinyasr. Indonesian was tested
+- Sound capture now uses the second microphone input. The first input has three times the noise on this phone, and speech recognition failed on a human voice with that input
 - Front camera video no longer stops for a second at a time. The capture driver has a new patch
 - The driver pack sets the charger mode of the touch chip while a USB cable is in and turns glove mode off
 - Open apps come back after an update of the shell or a crash. The apps start from the first screen

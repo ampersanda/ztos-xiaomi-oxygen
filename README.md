@@ -39,7 +39,7 @@ Taken on the phone on 24 December 2026.
 | Calls and SMS after startup | Ready only after 61 seconds without a SIM | [#5](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/5) |
 | Android apps with ATL | F-Droid opens. WhatsApp reaches the welcome screen with ATL build 48 | [#8](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/8) |
 | Waydroid | Boots with the settings in `waydroid.cfg.example`. With the two CPU limits at the end of that file the phone stays usable during the first setup | [#9](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/9) |
-| Dictation | Works after the install script has run. Indonesian was tested with a played recording. See [Dictation](#dictation) | [#45](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/45) |
+| Dictation | Works after the install script has run. Indonesian was tested with played recordings. See [Dictation](#dictation) | [#45](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/45) |
 | Flutter apps | Work, also with ClojureDart. See [Flutter apps](#flutter-apps) | |
 
 ## Performance
@@ -126,7 +126,7 @@ The script builds the program `ztos-dictate` with the recognizer [tinyasr](https
 
 ![Indonesian text in a terminal that came from the microphone key of the keyboard](docs/dictation.png)
 
-Dictation was tested with a recording of Indonesian speech that the speaker of the phone played. A test with a human voice is still open.
+Dictation was tested with recordings that the speaker of the phone played, one of a synthetic voice and one of a person reading an Indonesian Wikipedia article. Both came out right. Nobody has spoken to the phone directly yet.
 
 ## Flutter apps
 
