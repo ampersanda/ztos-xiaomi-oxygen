@@ -21,6 +21,7 @@
 - The keyboard has a microphone key for dictation after `dictate/install.sh` has run on the phone. The speech is recognized on the phone by tinyasr. Indonesian was tested
 - Sound capture now uses the second microphone input. The first input has three times the noise on this phone, and speech recognition failed on a human voice with that input
 - Dictation no longer types "Terima kasih" after a pause. The recognizer invents that sentence from silence, so text without speech before it is dropped. The recording also starts before the model loads, so the first second of speech is kept
+- The shell no longer waits 45 seconds at every start of the session. The lock screen now shows after 7 seconds and not after 52
 - Front camera video no longer stops for a second at a time. The capture driver has a new patch
 - The driver pack sets the charger mode of the touch chip while a USB cable is in and turns glove mode off
 - Open apps come back after an update of the shell or a crash. The apps start from the first screen
