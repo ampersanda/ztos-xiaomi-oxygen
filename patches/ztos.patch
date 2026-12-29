@@ -1206,7 +1206,7 @@ index fd8eae7..9ae25bd 100644
  	return sf;
  }
 diff --git a/ztmetro/camera/ztcamera.c b/ztmetro/camera/ztcamera.c
-index 74cca27..8244755 100644
+index 74cca27..edea34b 100644
 --- a/ztmetro/camera/ztcamera.c
 +++ b/ztmetro/camera/ztcamera.c
 @@ -14,8 +14,8 @@
@@ -1600,7 +1600,7 @@ index 74cca27..8244755 100644
 +			" -use_wallclock_as_timestamps 1 -f pulse -i default"
 +			" -map 0:v -map 1:a -fps_mode vfr -c:v h264_v4l2m2m -num_output_buffers 4 -num_capture_buffers 4"
 +			" -b:v 8M -bsf:v h264_metadata=crop_right=%d:crop_bottom=%d"
-+			" -c:a aac -b:a 96k -af aresample=async=1 -shortest -movflags +faststart '%s'",
++			" -c:a aac -b:a 96k -af aresample=async=1 -shortest -shortest_buf_duration 1 -movflags +faststart '%s'",
 +			ew, eh, ew - ui.rec_w, eh - ui.rec_h, ui.rec_path);
 +	} else
 +	if (ui.rec_rgb) {
@@ -1612,14 +1612,14 @@ index 74cca27..8244755 100644
 +			" -map 0:v -map 1:a -fps_mode vfr"
 +			" -vf crop=%d:%d:0:0,transpose=%d,scale=out_color_matrix=bt709:out_range=tv,%s"
 +			" -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709"
-+			" -c:a aac -b:a 96k -af aresample=async=1 -shortest -movflags +faststart '%s'",
++			" -c:a aac -b:a 96k -af aresample=async=1 -shortest -shortest_buf_duration 1 -movflags +faststart '%s'",
 +			raw_plain_stride(pw) / 4, ph, pw, ph, raw.cam == RAW_FRONT ? 3 : 1, enc, ui.rec_path);
 +	} else {
 +		snprintf(cmd, sizeof(cmd), "exec ffmpeg -loglevel error -nostats"
 +			" -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt yuv420p -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -s %dx%d -i -"
 +			" -use_wallclock_as_timestamps 1 -f pulse -i default"
 +			" -map 0:v -map 1:a -fps_mode vfr -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p"
-+			" -c:a aac -b:a 96k -af aresample=async=1 -shortest -movflags +faststart '%s'",
++			" -c:a aac -b:a 96k -af aresample=async=1 -shortest -shortest_buf_duration 1 -movflags +faststart '%s'",
 +			ui.rec_w, ui.rec_h, ui.rec_path);
 +	}
 +	signal(SIGPIPE, SIG_IGN);	/* an ffmpeg that stops is a note, not our end */
