@@ -67,7 +67,7 @@ Measured on the phone on 24 December 2026.
 
 Chrome and Brave draw on the GPU when started with `FD_MESA_DEBUG=sysmem` in the environment ([#17](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/17)).
 
-Battery use with the screen off was not measured ([#13](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/13)).
+With the screen off and the cable out, the phone drew about 40 mA in a test of one hour on 30 December 2026 ([#13](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/13)). That is close to 1% of the battery per hour. The Wi-Fi radio turns off after 5 minutes with the screen off. The phone does not reach deep sleep yet ([#34](https://github.com/ampersanda/ztos-xiaomi-oxygen/issues/34)).
 
 The camera app now saves JPEG. You can switch back to PNG in the "..." menu. The same menu turns on the flash for rear photos, which needs the driver pack.
 
