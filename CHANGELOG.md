@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Caffeinate app in the app list that keeps the screen awake with one tap
 - Driver pack for the speaker, both cameras, the flashlight and vibration
 - Camera app: front camera, live view at 22 to 24 frames per second, JPEG photos, a flash for rear photos and MP4 video with sound
 - The camera app no longer uses the CPU when hidden

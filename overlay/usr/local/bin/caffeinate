@@ -1,0 +1,17 @@
+#!/bin/sh
+# caffeinate on|off|toggle: keep the ztOS screen awake until "off" or a restart.
+# The Caffeinate app in the app list runs "caffeinate toggle".
+c=/run/user/$(id -u)/ztmetro.ctl
+s=/run/user/$(id -u)/caffeinate
+[ -p "$c" ] || { echo "ztMETRO is not running" >&2; exit 1; }
+m=${1:-on}
+[ "$m" = toggle ] && { [ -e "$s" ] && m=off || m=on; say=1; }
+case "$m" in
+on) echo "screen on" > "$c"; sleep 0.2; [ -e "$s" ] || echo "demoloop on" > "$c"; : > "$s"; t="Screen stays on" ;;
+off) n=$(sed -n 's/^timeout = \([0-9]*\)$/\1/p' ~/.config/ztmetro/config); echo "demoloop off ${n:-60}" > "$c"; rm -f "$s"; t="Screen sleeps after ${n:-60} seconds" ;;
+*) echo "usage: caffeinate on|off|toggle" >&2; exit 2 ;;
+esac
+echo "$t"
+[ -z "$say" ] || { sleep 0.2; echo "notify Caffeinate|$t|Open Caffeinate again to switch" > "$c"
+	# no window comes, so send the shell back to Start. Without this the loading screen stays for 30 seconds
+	echo home > "$c"; }

@@ -2495,7 +2495,7 @@ index 01184cd..e0fda60 100644
  
  static int page_named(const char *name) {
 diff --git a/ztmetro/ztmetro.c b/ztmetro/ztmetro.c
-index c4b19f4..109675a 100644
+index c4b19f4..e5714d5 100644
 --- a/ztmetro/ztmetro.c
 +++ b/ztmetro/ztmetro.c
 @@ -89,6 +89,7 @@
@@ -3246,7 +3246,17 @@ index c4b19f4..109675a 100644
  	case ROLE_RETRO:
  		if (server->dm) {
  			dm_launcher_touch(server->dm, cancelled ? DM_TOUCH_CANCEL : DM_TOUCH_UP,
-@@ -13021,6 +13492,8 @@ static void ctl_command(struct zt_server *server, char *line) {
+@@ -12752,7 +13223,8 @@ static void ctl_command(struct zt_server *server, char *line) {
+ 			}
+ 		}
+ 	} else if (strcmp(line, "home") == 0) {
+-		if (server->shown) show_toplevel(server, NULL);
++		/* also ends a launch that brings no window (caffeinate toggle), not after 30 seconds */
++		if (server->shown || server->loading_since) show_toplevel(server, NULL);
+ 		home_reset(server);
+ 	} else if (strncmp(line, "style ", 6) == 0) {
+ 		/* ztRetrofit's look: style metro | style dotmatrix (the session restarts) */
+@@ -13021,6 +13493,8 @@ static void ctl_command(struct zt_server *server, char *line) {
  			snprintf(a2, sizeof(a2), "%s", f[3]);
  		}
  		dialog_show(server, f[0], f[1], b1, a1, b2, a2);
@@ -3255,7 +3265,7 @@ index c4b19f4..109675a 100644
  	} else if (strncmp(line, "wifi_suspend on", 15) == 0) {
  		server->wifi_suspend = true;
  	} else if (strncmp(line, "wifi_suspend off", 16) == 0) {
-@@ -13210,6 +13683,15 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
+@@ -13210,6 +13684,15 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
  		return;
  	}
  	if (!server->screen_on) {
@@ -3271,7 +3281,7 @@ index c4b19f4..109675a 100644
  		return;
  	}
  	activity(server);
-@@ -15201,6 +15683,10 @@ int main(int argc, char *argv[]) {
+@@ -15201,6 +15684,10 @@ int main(int argc, char *argv[]) {
  	server.pin_timer = wl_event_loop_add_timer(server.loop, pin_tick, &server);
  	server.pin_pressed = -1;
  	server.shot_timer = wl_event_loop_add_timer(server.loop, power_alone, &server);
@@ -3282,7 +3292,7 @@ index c4b19f4..109675a 100644
  	server.shot_note_timer = wl_event_loop_add_timer(server.loop, screenshot_noted, &server);
  	server.shot_grab_timer = wl_event_loop_add_timer(server.loop, screenshot_grab, &server);
  	server.shot_pump_timer = wl_event_loop_add_timer(server.loop, screenshot_pump, &server);
-@@ -15219,6 +15705,7 @@ int main(int argc, char *argv[]) {
+@@ -15219,6 +15706,7 @@ int main(int argc, char *argv[]) {
  	server.home_flip_tile = -1;
  	modem_read(&server);
  	server.idle_notifier = wlr_idle_notifier_v1_create(server.wl_display);

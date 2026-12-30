@@ -100,7 +100,7 @@ Hold Volume Down and Power to open fastboot then run:
 
 The image has the user `alarm` with the password `alarm` and SSH is on. At the first start Settings opens a page that asks for a new password. The page comes back at every start until you set a password or choose to keep the old one. You find the same page in Settings under system password. You can also run `lock-ssh.sh` as root on the phone so only your SSH key can log in.
 
-`caffeinate on` keeps the screen awake and `caffeinate off` puts the timeout back.
+`caffeinate on` keeps the screen awake and `caffeinate off` puts the timeout back. The Caffeinate app in the app list does the same with one tap and shows the new state as a notification.
 
 ## Update
 

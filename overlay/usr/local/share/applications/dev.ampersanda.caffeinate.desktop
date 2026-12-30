@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Caffeinate
+Comment=Keeps the screen awake
+Exec=/usr/local/bin/caffeinate toggle
+Icon=weather-clear
+Terminal=false
+Categories=Utility;
